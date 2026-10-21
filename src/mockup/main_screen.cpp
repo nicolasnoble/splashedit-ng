@@ -8090,7 +8090,9 @@ static void viewportPanel(State& st, ImDrawList* dl, ImRect r, editor::Document&
         view.setPose({toGl(cutEye->eye), toGl(cutEye->eye + cutEye->forward * 5.0f), false, playerFrame.fovY});
     else if (viewPlayer)
         view.setPose({toGl(startEye.eye), toGl(startEye.eye + startEye.forward * 5.0f), false, playerFrame.fovY});
-    unsigned tex = view.render((int)(r.GetWidth() * fb.x), (int)(r.GetHeight() * fb.y), 240);
+    // The PS1 look renders at the scene's line count: 480 for a 640x480 scene.
+    const int lines = splash::vramForScene({}, doc.scene().settings.videoMode).resolutionY;
+    unsigned tex = view.render((int)(r.GetWidth() * fb.x), (int)(r.GetHeight() * fb.y), lines);
     if (namedRectsOn()) {
         // Which textures the view cycles (their steps change too often to print).
         std::string cyc;
@@ -10337,8 +10339,12 @@ static void projectSettings(State& st, ImDrawList* dl, ImRect r, float y, editor
         if (res && !res->stats.vramMap.empty()) {
             map = res->stats.vramMap;
         } else {
-            map.push_back({K::Framebuffer, 0, 0, 320, 240, "Framebuffer 0 (320x240)"});
-            map.push_back({K::Framebuffer, 0, 256, 320, 240, "Framebuffer 1 (320x240)"});
+            if (doc.scene().settings.videoMode == splash::VideoMode::W640x480i) {
+                map.push_back({K::Framebuffer, 0, 0, 640, 480, "Framebuffer (640x480), interlaced"});
+            } else {
+                map.push_back({K::Framebuffer, 0, 0, 320, 240, "Framebuffer 0 (320x240)"});
+                map.push_back({K::Framebuffer, 0, 256, 320, 240, "Framebuffer 1 (320x240)"});
+            }
             map.push_back({K::Reserved, 960, 0, 64, 512, "Font column (x 960, reserved)"});
             for (size_t i = 0; i < vs.prohibited.size(); ++i) {
                 const auto& a = vs.prohibited[i];
@@ -10479,7 +10485,8 @@ static void projectSettings(State& st, ImDrawList* dl, ImRect r, float y, editor
         }
         if (res)
             for (const std::string& e : res->errors)
-                if (e.find("does not fit") != std::string::npos) note(e, color::bad);
+                if (e.find("does not fit") != std::string::npos || e.find("runs at 640x480") != std::string::npos)
+                    note(e, color::bad);
 
         // One row per area: x, y, w, h and a remove button.
         text(dl, ImVec2(mx0, centerY(f.medium, type::label, y, y + 22)), f.medium, type::label, color::textDim, "Prohibited areas");
@@ -11696,6 +11703,31 @@ static void sceneInspector(State& st, ImDrawList* dl, ImRect r, float y, editor:
         if (pick >= 0) {
             const splash::SceneType t = pick ? splash::SceneType::Interior : splash::SceneType::Exterior;
             if (t != set.sceneType) doc.editSettings([t](splash::SceneSettings& s) { s.sceneType = t; });
+        }
+        // The screen psxsplash runs this scene at (SceneSettings::videoMode).
+        const ImRect modeRow = row("lvideomode", "Video mode",
+                                   "640x480 is for title screens, menus and dialogue cards: text and 2D art twice as sharp. "
+                                   "It costs VRAM (the one 640x480 frame buffer leaves only x 640 to 959 for textures) and "
+                                   "fill rate, and a frame must finish within one field (1/60 s), or the picture shows "
+                                   "half-drawn lines. 320x240 is for gameplay.");
+        nameRect("scene.videomode", modeRow);
+        const bool hires = set.videoMode == splash::VideoMode::W640x480i;
+        int modePick = dropdownMenu("videomode", modeRow, nullptr, hires ? "640x480 interlaced" : "320x240",
+                                    {"320x240", "640x480 interlaced"}, hires);
+        if (modePick >= 0) {
+            const splash::VideoMode m = modePick ? splash::VideoMode::W640x480i : splash::VideoMode::W320x240;
+            if (m != set.videoMode) doc.editSettings([m](splash::SceneSettings& s) { s.videoMode = m; });
+        }
+        if (hires) caption("Frame buffer 600 KB of VRAM's 1 MB; textures fit in x 640 to 959.", color::textFaint);
+        if (namedRectsOn()) {
+            // After any pick above: `hires` is the value the row was drawn with.
+            static int reportedMode = -1;
+            const splash::VideoMode now = doc.scene().settings.videoMode;
+            if (reportedMode != int(now)) {
+                reportedMode = int(now);
+                std::printf("scene video: %s\n", now == splash::VideoMode::W640x480i ? "640x480i" : "320x240");
+                std::fflush(stdout);
+            }
         }
         // The culling psxsplash will use, from the Room objects the exporter
         // writes (rooms.cpp collectRoomObjects: on in the hierarchy).

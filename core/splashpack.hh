@@ -444,6 +444,10 @@ int exportedTriggerIndex(const Scene& scene, const Object* object);
 // psxsplash's CollisionSystem::MAX_TRIGGER_BOXES: boxes past it are not
 // registered and never fire.
 constexpr int kEngineTriggerBoxes = 32;
+// The Problems entry of a 640x480 scene whose textures did not fit beside its
+// frame buffer: what is left of VRAM and what to cut.
+struct PsxTexture;
+std::string hiresVramProblem(const std::vector<PsxTexture*>& textures);
 
 // `projectRoot` resolves the project-relative asset paths in the scene.
 // `out` is the .splashpack path; .vram and .spu are written next to it.

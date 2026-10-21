@@ -460,8 +460,15 @@ constexpr int kMemCardIconSize = 16;
 // psxsplash's filename is region + product + key, cut at 20 characters.
 constexpr size_t kMemCardFilenameMax = 20;
 
+// The psxsplash screen a scene runs at, the splashpack header byte videoMode.
+// 640x480 is interlaced with one frame buffer: sharp text for title screens,
+// menus and dialogue cards, at the cost of VRAM (the buffer covers x 0..639,
+// y 0..479) and fill rate (a frame must finish within one field).
+enum class VideoMode : uint8_t { W320x240 = 0, W640x480i = 1 };
+
 struct SceneSettings {
     float gteScaling = 100.f;
+    VideoMode videoMode = VideoMode::W320x240;
     SceneType sceneType = SceneType::Exterior;
     FogSettings fog;
     // psxsplash fades everything to the background colour over the last
@@ -509,7 +516,8 @@ constexpr int kVramWidth = 1024, kVramHeight = 512;
 
 // A project's VRAM settings file (vram.json): only the prohibited areas are
 // stored, as {"prohibited": [{"x":..,"y":..,"w":..,"h":..}]}; resolution and
-// buffering are psxsplash's fixed 320x240 dual vertical layout. A missing or
+// buffering are psxsplash's 320x240 dual vertical layout (a 640x480 scene's
+// own layout is vramForScene). A missing or
 // unreadable file reads as the defaults; entries that are not objects with
 // four numbers are skipped; areas are clamped into VRAM with w, h >= 1.
 // writeVramSettings returns false when the file cannot be written.
@@ -517,6 +525,9 @@ VramSettings readVramSettings(const std::filesystem::path& file);
 bool writeVramSettings(const std::filesystem::path& file, const VramSettings& vs);
 // One area clamped as readVramSettings clamps it.
 VramSettings::Area clampVramArea(VramSettings::Area a);
+// The VRAM layout a scene exports with: the project's prohibited areas and
+// its 320x240 double buffer, or for a 640x480 scene one 640x480 buffer.
+VramSettings vramForScene(const VramSettings& project, VideoMode mode);
 
 // A custom font for UI text, rasterised at export. Either `source` (a TTF/OTF
 // rasterised at `size` pixels per em) or `bitmap` (a 256-wide PNG of glyph
