@@ -2189,6 +2189,22 @@ void testVideoMode() {
         for (const splash::Atlas& a : l.atlases) CHECK(a.positionX >= 640 && a.positionX + a.width <= 960);
         // No second buffer: the rows below 256 are open at x 640 too.
         CHECK(l.atlases.size() == 2 && l.atlases[0].positionY != l.atlases[1].positionY);
+        // The 32 rows under the buffer (y 480..511, x < 640) are free: a CLUT
+        // goes there first, which a reserved second buffer would forbid.
+        {
+            splash::PsxTexture& p = store.emplace_back();
+            p.source = "pal.png";
+            p.bitDepth = splash::BitDepth::Bpp8;
+            p.width = 64, p.quantizedWidth = 32, p.height = 64;
+            p.imageData.assign(32 * 64, 0);
+            p.hasPalette = true;
+            p.palette.assign(256, 0x7fff);
+            std::vector<splash::PsxTexture*> one{&p};
+            errs.clear();
+            splash::packVram(one, hi, errs);
+            CHECK(errs.empty());
+            CHECK(p.clutPackingX * 16 < 640 && p.clutPackingY >= 480);
+        }
         errs.clear();
         splash::packVram(three, hi, errs);
         CHECK(!errs.empty());
