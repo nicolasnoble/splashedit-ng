@@ -4132,6 +4132,8 @@ static std::vector<MenuEntry> menuEntries(int which, State& st, editor::Document
         case 5:  // Help
             m.push_back(item("Documentation", "", true, [] { SDL_OpenURL("https://github.com/psxsplash/splashedit-ng#readme"); }));
             m.push_back(item("Report a Problem", "", true, [] { SDL_OpenURL("https://github.com/psxsplash/splashedit-ng/issues/new"); }));
+            m.push_back(separator());
+            m.push_back(item("About SplashEdit", "", true, [&] { st.about.open = true; }));
             break;
     }
     return m;
@@ -17913,12 +17915,12 @@ static void shortcuts(State& st, editor::Document& doc, std::optional<editor::De
         if (!ctrl && !shift && pressed(ImGuiKey_F10)) debuggerAction(st, doc, ui::DebuggerPanel::Action::Step);
     }
     if (st.scripts.hasKeyboard()) {
-        if (st.unsavedShown || st.newProject.shown || st.newScene.shown || st.unityImport.shown || st.strings.shown || st.menuOpen >= 0) return;
+        if (st.unsavedShown || st.newProject.shown || st.newScene.shown || st.unityImport.shown || st.strings.shown || st.about.shown || st.menuOpen >= 0) return;
         if (!shift && pressed(ImGuiKey_F5)) ctrl ? toggleRun(st, doc) : togglePlay(st, doc);
         if (ctrl && shift && pressed(ImGuiKey_F5)) restartPlay(st, doc);
         return;
     }
-    if (io.WantTextInput || st.unsavedShown || st.newProject.shown || st.newScene.shown || st.unityImport.shown || st.strings.shown || st.menuOpen >= 0) return;
+    if (io.WantTextInput || st.unsavedShown || st.newProject.shown || st.newScene.shown || st.unityImport.shown || st.strings.shown || st.about.shown || st.menuOpen >= 0) return;
     // While the game has the viewport its keys are the controller; only Play/Stop stays.
     if (st.play.gameFocus && st.play.cons[0].game.attached()) {
         if (!ctrl && pressed(ImGuiKey_F5)) togglePlay(st, doc);
@@ -18587,6 +18589,7 @@ ImRect drawMainScreen(State& st, editor::Document& doc, viewport::Ps1View& view,
     unityImportModal(st, doc, size);
     stringsWindow(st, doc, size);
     vramWindow(st, size);
+    ui::aboutModal(st.about, size);
     ImGui::End();
     return bar;
 }

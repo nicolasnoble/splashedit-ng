@@ -38,6 +38,7 @@
 #include "editor/frame_view.hh"
 #include "editor/luadebug.hh"
 #include "editor/timeline_view.hh"
+#include "editor/about_view.hh"
 #include "emulator.h"
 #include "game_view.h"
 #include "viewport/ps1view.h"
@@ -380,6 +381,7 @@ struct State {
     bool openUnsaved = false;
     bool unsavedShown = false;   // the prompt is up; document shortcuts wait
     bool quitRequested = false;  // window close: asks first when there are changes
+    ui::AboutPage about;         // Help > About SplashEdit
 
     // New Project (Ctrl+N): the modal that picks a template, a name and a
     // folder. templatesDir is the editor's templates/ (main.cpp sets it).

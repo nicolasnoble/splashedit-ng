@@ -88,6 +88,7 @@
 #include "ui/ui_scale.hh"
 #include "ui/list_reorder.hh"
 #include "ui/list_scroll.hh"
+#include "ui/about_supporters.hh"
 #include "ui/popup_place.hh"
 #include "ui/scrub.hh"
 #include "ui/number_expr.hh"
@@ -25670,6 +25671,16 @@ static void testLuaDebug() {
     std::printf("luadebug: courtyard pack %zu bytes for Play with breakpoints, %zu without\n", pack.size(), plain.size());
 }
 
+// About > Supporters: one column per 170 px, never fewer than 2 or more than 4.
+static void testSupporterColumns() {
+    CHECK(ui::supporterColumns(0) == 2);
+    CHECK(ui::supporterColumns(339) == 2);
+    CHECK(ui::supporterColumns(510) == 3);
+    CHECK(ui::supporterColumns(680) == 4);
+    CHECK(ui::supporterColumns(5000) == 4);
+    CHECK(ui::kSupporters.size() == 3 && std::string(ui::kSupporters[0]) == "Cheeba Digga");
+}
+
 int main(int argc, char** argv) {
     std::error_code ec;
     std::filesystem::path exe = argc > 0 ? std::filesystem::absolute(argv[0], ec) : std::filesystem::path();
@@ -26005,6 +26016,7 @@ int main(int argc, char** argv) {
     testFixedCameraBakeFiles();
     testFixedCameraPack();
     testLuaDebug();
+    testSupporterColumns();
     if (g_failures) {
         std::fprintf(stderr, "editor_tests: %d of %d checks failed\n", g_failures, g_checks);
         return 1;
