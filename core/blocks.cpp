@@ -100,6 +100,10 @@ const std::vector<BlockSpec> kCatalogue = {
      "Plays the chosen cutscene."},
     {"load_scene", K::Statement, "load scene %1", 1, 0, F::None, "Sound and scenes",
      "Loads the scene with that number; scene 0 is the one the game starts in."},
+    {"play_cdda", K::Statement, "play CD track %1 looping %f", 1, 0, F::Bool, "Sound and scenes",
+     "Plays that audio track of the game's disc (track 1 is the data, so music starts at 2); looping true plays it again each time it ends."},
+    {"stop_cdda", K::Statement, "stop CD music", 0, 0, F::None, "Sound and scenes",
+     "Stops the CD audio track that is playing."},
     {"log", K::Statement, "log %1", 1, 0, F::None, "Debug",
      "Writes the value to the debug log."},
     {"set_language", K::Statement, "set language to %1", 1, 0, F::None, "Text",
@@ -745,6 +749,11 @@ struct Gen {
                 line(out, depth, (sound ? "Audio.Play(" : "Cutscene.Play(") + luaString(b.field) + ")");
             } else if (op == "load_scene") {
                 line(out, depth, "Scene.Load(" + input(b, 0, at).s + ")");
+            } else if (op == "play_cdda") {
+                if (b.field != "true" && b.field != "false") error(at, "\"" + b.field + "\" is not true or false");
+                line(out, depth, "Audio.PlayCDDA(" + input(b, 0, at).s + (b.field == "true" ? ", true)" : ", false)"));
+            } else if (op == "stop_cdda") {
+                line(out, depth, "Audio.StopCDDA()");
             } else if (op == "log") {
                 line(out, depth, "Debug.Log(" + input(b, 0, at).s + ")");
             } else if (op == "set_language") {
