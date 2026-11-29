@@ -645,6 +645,14 @@ void testRenderLost() {
     CHECK(editor::parseRenderLost("psxsplash: render lost ot 5340 skinnear 2 leaf 5940 clamp 7080 of 34560 tris", &l));
     CHECK(l.ot == 5340 && l.skinNear == 2 && l.leaf == 5940 && l.clamp == 7080 && l.tris == 34560 && l.any());
     CHECK(editor::parseRenderLost("[tty] psxsplash: render lost ot 0 skinnear 0 leaf 0 clamp 1 of 9 tris", &l) && l.clamp == 1);
+    CHECK(l.full == 0);
+    // psxsplash#156's line: the fields after `tris`, with `full` last.
+    CHECK(editor::parseRenderLost(
+        "psxsplash: render lost ot 0 skinnear 0 leaf 0 clamp 0 of 9000 tris clip 0 split 0 eq 4294967295 0 refused 0 full 37",
+        &l));
+    CHECK(l.full == 37 && l.tris == 9000 && l.ot == 0 && l.any());
+    CHECK(editor::describeRenderLost(l) == "37 triangles dropped, primitive buffer full");
+    CHECK(!editor::parseRenderLost("psxsplash: render lost ot 1 skinnear 0 leaf 0 clamp 0 of 9 tris full x", &l));
     CHECK(!editor::parseRenderLost("psxsplash: render lost ot 1 skinnear", &l));
     CHECK(!editor::parseRenderLost("psxsplash: render peak depth 258 of 988, bump 11808 of 51656", &l));
     // A peak line is not a lost one, nor the other way round.
@@ -668,7 +676,12 @@ void testRenderLost() {
     b.ot = 7;
     b.tris = 100;
     const editor::RenderLost m = editor::maxRenderLost(a, b);
-    CHECK(m.ot == 40 && m.skinNear == 3 && m.clamp == 1 && m.leaf == 12 && m.tris == 100);
+    CHECK(m.ot == 40 && m.skinNear == 3 && m.clamp == 1 && m.leaf == 12 && m.tris == 100 && m.full == 0);
+    editor::RenderLost d;
+    d.full = 1;
+    d.ot = 2;
+    CHECK(editor::describeRenderLost(d) == "1 triangle dropped, primitive buffer full, 2 past the draw distance");
+    CHECK(editor::maxRenderLost(m, d).full == 1);
 }
 
 void testDirtyAndSave() {

@@ -6992,7 +6992,7 @@ static void gamePanel(State& st, ImDrawList* dl, ImRect r) {
         interact("game.lost", lr);
         nameRect("game.lost", lr);
         tooltip("Triangles this scene's geometry makes the console drop or draw wrong, counted by the development engine "
-                "Play runs. Past the draw distance: raise the ordering table (scene, Render buffers) or add fog. Too close "
+                "Play runs. Dropped, primitive buffer full: raise the scene's primitive buffer (Render buffers). Past the draw distance: raise the ordering table (scene, Render buffers) or add fog. Too close "
                 "to the camera, squashed at the screen edge, drawn rough: large triangles near the camera; split big faces "
                 "into smaller ones.");
     }
@@ -11919,8 +11919,9 @@ static void sceneInspector(State& st, ImDrawList* dl, ImRect r, float y, editor:
     }
     const uint32_t buNeed = stats ? stats->bumpAllocatorNeed : 0, buUsed = stats ? stats->bumpAllocatorSize : 0;
     buffer({"bump", "Primitive buffer",
-            "Bytes of GPU commands one frame can build: every triangle drawn, plus sprites and text. If a frame needs more, "
-            "the game stops with \"Out of memory\". Larger costs twice its size in RAM, one per frame being drawn. "
+            "Bytes of GPU commands one frame can build: every triangle drawn, plus sprites and text. When it runs out, "
+            "the triangles that do not fit are not drawn (Play counts them); sprites, text and effects that do not fit stop "
+            "the game with \"Out of memory\". Larger costs twice its size in RAM, one per frame being drawn. "
             "psxsplash calls it the bump allocator.",
             "bytes", set.bumpAllocatorSize, buNeed, buUsed, &splash::SceneSettings::bumpAllocatorSize});
     if (buUsed) caption("Up to " + std::to_string(buUsed / 28) + " plain triangles per frame", color::textFaint);
@@ -11934,7 +11935,7 @@ static void sceneInspector(State& st, ImDrawList* dl, ImRect r, float y, editor:
         const editor::RenderLost& m = st.play.lostMax;
         const std::string s = "In Play, most in any 60 frames: " + editor::describeRenderLost(m) + ".";
         const float at = y;
-        caption(s, m.ot || m.skinNear ? color::warn : color::accentHover);
+        caption(s, m.full || m.ot || m.skinNear ? color::warn : color::accentHover);
         nameRect("render.lost", ImRect(ImVec2(x0, at), ImVec2(x1, y)));
         scriptLine("render.lost", "render: " + s);
     }

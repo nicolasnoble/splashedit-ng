@@ -272,15 +272,19 @@ bool parseRenderPeak(const std::string& line, RenderPeak* out);
 // triangles not drawn because a corner is too close to the camera, pieces of
 // near-camera triangles drawn from rough corners after splitting gave up, and
 // triangles whose corners were pulled in to the rasterizer's screen-edge
-// limit; out of `tris` triangles considered.
+// limit; out of `tris` triangles considered. Newer engines add fields after
+// `tris`; of those, "full F" counts world triangles not drawn because the
+// frame's primitive buffer (the bump allocator) ran out of room, 0 when an
+// older engine leaves it out.
 struct RenderLost {
-    uint32_t ot = 0, skinNear = 0, leaf = 0, clamp = 0, tris = 0;
-    bool any() const { return ot || skinNear || leaf || clamp; }
+    uint32_t ot = 0, skinNear = 0, leaf = 0, clamp = 0, tris = 0, full = 0;
+    bool any() const { return ot || skinNear || leaf || clamp || full; }
 };
 // Parses one output line; false if it is not a render lost report.
 bool parseRenderLost(const std::string& line, RenderLost* out);
 // The causes that are not 0, in plain words, most harmful first, e.g.
-// "40 triangles past the draw distance, 3 skinned too close to the camera,
+// "9 triangles dropped, primitive buffer full, 40 past the draw distance, 3
+// skinned too close to the camera,
 // 12 near-camera pieces drawn rough"; empty when none is.
 std::string describeRenderLost(const RenderLost& lost);
 // Each field the larger of a's and b's: the worst report per cause, as a
