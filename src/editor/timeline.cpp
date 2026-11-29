@@ -1716,7 +1716,8 @@ KeyValue initialValue(const Document& doc, const CutsceneTrack& track) {
                                 default: {
                                     // Where it sits on screen (its anchor's pixel plus its
                                     // offset), in the units the exporter packs keys from.
-                                    const std::array<int, 2> p = splash::uiPositionTrackStart(e);
+                                    const std::array<int, 2> p = splash::uiPositionTrackStart(
+                                        e, splash::vramForScene({}, doc.scene().settings.videoMode));
                                     return {float(p[0]), float(p[1]), 0};
                                 }
                             }

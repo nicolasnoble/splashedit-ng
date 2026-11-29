@@ -71,6 +71,8 @@ const std::initializer_list<std::pair<const char*, DynamicLighting>> kDynamicLig
     {"smooth", DynamicLighting::Smooth}};
 const std::initializer_list<std::pair<const char*, ShadowMode>> kShadowModes = {{"off", ShadowMode::Off},
                                                                                   {"blob", ShadowMode::Blob}};
+const std::initializer_list<std::pair<const char*, VideoMode>> kVideoModes = {
+    {"320x240", VideoMode::W320x240}, {"640x480i", VideoMode::W640x480i}};
 const std::initializer_list<std::pair<const char*, SceneType>> kSceneTypes = {
     {"exterior", SceneType::Exterior}, {"interior", SceneType::Interior}};
 const std::initializer_list<std::pair<const char*, PathMode>> kPathModes = {
@@ -793,6 +795,7 @@ json writeSettings(const SceneSettings& st) {
     if (!st.edgeFade) j["edgeFade"] = false;
     putReverb(j, st.reverb);
     if (st.cdReverb) j["cdReverb"] = true;
+    if (st.videoMode != VideoMode::W320x240) j["videoMode"] = enumTo(st.videoMode, kVideoModes);
     if (!st.loadingCanvas.empty()) j["loadingCanvas"] = st.loadingCanvas;
     if (json mc = writeMemCard(st.memCard); !mc.empty()) j["memCard"] = mc;
     if (!st.stringPrefixes.empty()) j["stringPrefixes"] = st.stringPrefixes;
@@ -1376,6 +1379,7 @@ Scene loadScene(const fs::path& file) {
         s.settings.edgeFade = st.value("edgeFade", true);
         s.settings.reverb = readReverb(st, "settings");
         s.settings.cdReverb = st.value("cdReverb", false);
+        if (st.contains("videoMode")) s.settings.videoMode = enumFrom(st["videoMode"], kVideoModes);
         s.settings.loadingCanvas = st.value("loadingCanvas", "");
         if (st.contains("memCard")) s.settings.memCard = readMemCard(st["memCard"]);
         if (st.contains("stringPrefixes") && st["stringPrefixes"].is_array())
@@ -1955,6 +1959,16 @@ VramSettings::Area clampVramArea(VramSettings::Area a) {
     a.w = std::clamp(a.w, 1, kVramWidth - a.x);
     a.h = std::clamp(a.h, 1, kVramHeight - a.y);
     return a;
+}
+
+VramSettings vramForScene(const VramSettings& project, VideoMode mode) {
+    VramSettings vs = project;
+    if (mode == VideoMode::W640x480i) {
+        vs.resolutionX = 640;
+        vs.resolutionY = 480;
+        vs.dualBuffering = false;
+    }
+    return vs;
 }
 
 VramSettings readVramSettings(const fs::path& file) {

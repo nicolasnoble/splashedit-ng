@@ -2192,6 +2192,21 @@ std::vector<uint8_t> memCardTable(const MemCardSettings& mc, ImageFor& imageFor,
 
 }  // namespace
 
+std::string hiresVramProblem(const std::vector<PsxTexture*>& textures) {
+    std::set<std::string> all, deep;
+    for (const PsxTexture* t : textures) {
+        all.insert(t->source);
+        if (t->bitDepth == BitDepth::Bpp16) deep.insert(t->source);
+    }
+    std::string msg = "this scene runs at 640x480 and its textures do not fit in VRAM: the 640x480 frame buffer takes x 0 "
+                      "to 639, which leaves the strip from x 640 to 959 for textures (" +
+                      std::to_string(all.size()) + (all.size() == 1 ? " texture" : " textures") +
+                      " here). Cut what the scene loads: fewer or smaller textures";
+    if (!deep.empty())
+        msg += ", or 8 or 4 bpp instead of 16 bpp (" + std::to_string(deep.size()) + " of them are 16 bpp)";
+    return msg + "; or set the scene's Video mode back to 320x240.";
+}
+
 std::vector<const FlatObject*> exportedTriggers(const std::vector<FlatObject>& flat) {
     std::vector<const FlatObject*> out;
     for (const FlatObject& fo : flat)
@@ -2281,7 +2296,11 @@ static ExportResult exportSplashpackPaths(const Scene& scene, const fs::path& ro
 }
 
 static ExportResult exportSplashpackBaked(const Scene& scene, const fs::path& root, const fs::path& out,
-                                          const ExportOptions& options, const GeneratedLua* gen) {
+                                          const ExportOptions& projectOptions, const GeneratedLua* gen) {
+    // The scene's own screen: the frame buffers, the UI layout and the VRAM
+    // map all follow its video mode.
+    ExportOptions options = projectOptions;
+    options.vram = vramForScene(projectOptions.vram, scene.settings.videoMode);
     ExportResult res;
     const float gte = scene.settings.gteScaling;
     std::vector<FlatObject> flat = flatten(scene);
@@ -2782,7 +2801,10 @@ static ExportResult exportSplashpackBaked(const Scene& scene, const fs::path& ro
                 if (t->bitDepth == BitDepth::Bpp4) fogMask4 = true;
                 if (t->bitDepth == BitDepth::Bpp8) fogMask8 = true;
             }
+    const size_t errorsBeforePack = res.errors.size();
     VramLayout vram = packVram(all, options.vram, res.errors, fogMask4, fogMask8);
+    if (scene.settings.videoMode == VideoMode::W640x480i && res.errors.size() > errorsBeforePack)
+        res.errors.push_back(hiresVramProblem(all));
     // A texture that did not fit keeps page 0,0 (framebuffer 0), where
     // nothing is ever placed.
     // What a background takes is the 256-row atlases its textures sit in
@@ -2828,11 +2850,16 @@ static ExportResult exportSplashpackBaked(const Scene& scene, const fs::path& ro
         using K = ExportStats::VramKind;
         auto& map = res.stats.vramMap;
         const VramSettings& vs = options.vram;
-        map.push_back({K::Framebuffer, 0, 0, vs.resolutionX, vs.resolutionY, "Framebuffer 0 (320x240)"});
-        if (vs.verticalBuffering)
-            map.push_back({K::Framebuffer, 0, 256, vs.resolutionX, vs.resolutionY, "Framebuffer 1 (320x240)"});
-        else
-            map.push_back({K::Framebuffer, vs.resolutionX, 0, vs.resolutionX, vs.resolutionY, "Framebuffer 1 (320x240)"});
+        const std::string size = "(" + std::to_string(vs.resolutionX) + "x" + std::to_string(vs.resolutionY) + ")";
+        if (vs.resolutionY > 256 && !vs.dualBuffering)
+            map.push_back({K::Framebuffer, 0, 0, vs.resolutionX, vs.resolutionY, "Framebuffer " + size + ", interlaced"});
+        else {
+            map.push_back({K::Framebuffer, 0, 0, vs.resolutionX, vs.resolutionY, "Framebuffer 0 " + size});
+            if (vs.verticalBuffering)
+                map.push_back({K::Framebuffer, 0, 256, vs.resolutionX, vs.resolutionY, "Framebuffer 1 " + size});
+            else
+                map.push_back({K::Framebuffer, vs.resolutionX, 0, vs.resolutionX, vs.resolutionY, "Framebuffer 1 " + size});
+        }
         map.push_back({K::Reserved, 960, 0, 64, kVramHeight, "Font column (x 960, reserved)"});
         map.push_back({K::Reserved, 960, kScreenFxMaskY, 48, 8, "Screen effect dither masks (psxsplash)"});
         for (size_t i = 0; i < vs.prohibited.size(); i++) {
@@ -3477,7 +3504,7 @@ static ExportResult exportSplashpackBaked(const Scene& scene, const fs::path& ro
     w.u32(0);
     w.u16(uint16_t(canvases.size()));
     w.u8(uint8_t(fontSheets.size()));
-    w.u8(0);
+    w.u8(uint8_t(scene.settings.videoMode));  // was padding: 0 = 320x240
     size_t uiTableOffsetPos = w.pos();
     w.u32(0);
     w.u32(0);  // pixel data offset

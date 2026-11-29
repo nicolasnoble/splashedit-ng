@@ -35,8 +35,9 @@ bool saveBuildList(const std::filesystem::path& project, const std::vector<std::
 // areas (rectangles of VRAM, in 16-bit words and lines, that the packer
 // keeps textures and CLUTs out of) as
 // {"prohibited": [{"x": 512, "y": 0, "w": 64, "h": 64}]}. Resolution and
-// buffering are not stored: psxsplash always draws 320x240 into framebuffers
-// at (0,0) and (0,256). loadVramSettings reads it; a missing or unreadable
+// buffering are not stored: psxsplash draws 320x240 into framebuffers at
+// (0,0) and (0,256), or a 640x480 scene into one at (0,0) (the scene's
+// videoMode, splash::vramForScene). loadVramSettings reads it; a missing or unreadable
 // file, or an empty `project`, reads as the defaults (no areas); malformed
 // entries are skipped and areas are clamped into the 1024x512 VRAM with w,
 // h >= 1. saveVramSettings writes it whole; false when it cannot be written.

@@ -234,7 +234,7 @@ CanvasView::~CanvasView() {
 // ---- The tab
 
 void CanvasView::draw(ImDrawList* dl, ImRect r, editor::Document& doc) {
-    m_screen = uic::screenOf(splash::VramSettings{});
+    m_screen = uic::screenOf(doc.scene(), doc.uiSelection().canvas);
     // A texture picked for an image element: adopted into the project, then set.
     {
         std::string picked;

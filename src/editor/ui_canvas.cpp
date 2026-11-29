@@ -156,6 +156,14 @@ std::string hexOf(uint8_t r, uint8_t g, uint8_t b) {
 
 Screen screenOf(const splash::VramSettings& vram) { return Screen{vram.resolutionX, vram.resolutionY}; }
 
+Screen screenOf(const splash::Scene& scene, int canvas) {
+    const std::string& loading = scene.settings.loadingCanvas;
+    if (canvas >= 0 && size_t(canvas) < scene.canvases.size() && !loading.empty() &&
+        scene.canvases[size_t(canvas)].name == loading)
+        return screenOf(splash::VramSettings{});
+    return screenOf(splash::vramForScene(splash::VramSettings{}, scene.settings.videoMode));
+}
+
 const char* typeName(UIElementType t) {
     switch (t) {
         case UIElementType::Image: return "Image";

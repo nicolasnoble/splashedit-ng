@@ -33,6 +33,9 @@ struct Screen {
     int w = 320, h = 240;
 };
 Screen screenOf(const splash::VramSettings& vram);
+// The screen canvas `canvas` of `scene` is drawn on: the scene's video mode,
+// except its loading canvas, which psxsplash draws at 320x240 while loading.
+Screen screenOf(const splash::Scene& scene, int canvas);
 
 // A rectangle in screen pixels: x..x+w-1, y..y+h-1.
 struct Rect {
