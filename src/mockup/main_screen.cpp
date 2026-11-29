@@ -8249,7 +8249,9 @@ static void viewportPanel(State& st, ImDrawList* dl, ImRect r, editor::Document&
     axisWidget(dl, ImVec2(r.Max.x - 52, r.Min.y + 96), view);
 
     // Bottom-left chip describing what the edit view is showing.
-    const char* info = st.viewMode == 0 ? "320 x 240  ·  15-bit dither  ·  affine" : "Clean view";
+    // The PS1 look's own line count (`lines` above): 640 x 480i for a 640x480 scene.
+    const std::string ps1Info = std::string(lines > 256 ? "640 x 480i" : "320 x 240") + "  ·  15-bit dither  ·  affine";
+    const char* info = st.viewMode == 0 ? ps1Info.c_str() : "Clean view";
     std::string playerInfo;
     if (st.playerView) {
         playerInfo = cutEye       ? "Player view  ·  the cutscene's camera  ·  " + editor::projectionHLabel(cutEye->h)
@@ -10407,7 +10409,9 @@ static void projectSettings(State& st, ImDrawList* dl, ImRect r, float y, editor
                 dl->AddRectFilled(rr.Min, rr.Max, withAlpha(c, prohibited ? 120u : k == K::Clut ? 230u : 80u));
                 if (k != K::Clut) dl->AddRect(rr.Min, rr.Max, withAlpha(c, prohibited ? 255u : 200u));
                 if (k == K::Framebuffer && rr.GetWidth() > 90) {
-                    const std::string t = "Framebuffer " + std::to_string(m.y >= 256 ? 1 : 0);
+                    // A buffer taller than 256 lines is a 640x480 scene's one interlaced buffer.
+                    const std::string t = m.h > 256 ? std::string("Framebuffer, interlaced")
+                                                    : "Framebuffer " + std::to_string(m.y >= 256 ? 1 : 0);
                     textCentered(dl, rr, f.regular, type::caption, withAlpha(c, 220u), t.c_str());
                 }
                 if (mh.hovered && rr.Contains(mouse)) hovered = int(i);  // last drawn wins
