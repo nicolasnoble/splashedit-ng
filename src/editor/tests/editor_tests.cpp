@@ -8371,6 +8371,42 @@ void testNavBigWorld() {
                       [](const std::string& w) { return w == splash::navEmptyWarning(); }));
 }
 
+// Rooms from boxes: a nav region lying wholly inside room A at a doorway must
+// stay in A even when its centroid is within the 0.5 margin of a smaller
+// neighbouring room (the hallway beyond the door) or of an equal-sized room
+// listed first. The margin only applies to a centroid that no box holds.
+void testNavRoomsFromBoxes() {
+    auto region = [](std::vector<splash::Vec2> v) {
+        splash::NavRegion r;
+        r.verts = std::move(v);
+        return r;
+    };
+    // W x[-15,-5], A x[-5,5] z[-5,5], H1 x[-1,1] z[5,15]; all y 0..3.
+    const std::vector<splash::Bounds> rooms = {splash::Bounds({-10, 1.5f, 0}, {10, 3, 10}),
+                                               splash::Bounds({0, 1.5f, 0}, {10, 3, 10}),
+                                               splash::Bounds({0, 1.5f, 10}, {2, 3, 10})};
+    splash::NavMesh nav;
+    // 0: strip in A just short of the A/H1 door (centroid z 4.85).
+    nav.regions.push_back(region({{-0.55f, 4.75f}, {0.55f, 4.75f}, {0.45f, 4.95f}, {-0.45f, 4.95f}}));
+    // 1: strip in A just east of the W/A door (centroid x -4.85).
+    nav.regions.push_back(region({{-4.75f, 0.55f}, {-4.95f, 0.45f}, {-4.95f, -0.45f}, {-4.75f, -0.55f}}));
+    // 2: in the hallway.
+    nav.regions.push_back(region({{-0.45f, 5.35f}, {0.45f, 5.35f}, {0.45f, 12.65f}, {-0.45f, 12.65f}}));
+    // 3: centroid on the shared A/H1 face (z 5): in both boxes, the smaller wins.
+    nav.regions.push_back(region({{-0.4f, 4.9f}, {0.4f, 4.9f}, {0.4f, 5.1f}, {-0.4f, 5.1f}}));
+    // 4: just past the hallway's far end (z 15.2): no box holds it, the margin does.
+    nav.regions.push_back(region({{-0.4f, 15.1f}, {0.4f, 15.1f}, {0.4f, 15.3f}, {-0.4f, 15.3f}}));
+    // 5: far from every room.
+    nav.regions.push_back(region({{30, 30}, {31, 30}, {31, 31}, {30, 31}}));
+    splash::assignRoomsFromBoxes(nav, rooms);
+    CHECK(nav.regions[0].roomIndex == 1);
+    CHECK(nav.regions[1].roomIndex == 1);
+    CHECK(nav.regions[2].roomIndex == 2);
+    CHECK(nav.regions[3].roomIndex == 2);
+    CHECK(nav.regions[4].roomIndex == 2);
+    CHECK(nav.regions[5].roomIndex == 0xFF);
+}
+
 // ---- Rooms and portals
 namespace roomtest {
 namespace fs = std::filesystem;
@@ -26028,6 +26064,7 @@ int main(int argc, char** argv) {
     testStreamFarPopIn();
     testTriangleBudget();
     testNavBigWorld();
+    testNavRoomsFromBoxes();
     testRoomsExport();
     testActiveInHierarchyExport();
     testBvhBoxes();

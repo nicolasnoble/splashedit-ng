@@ -167,7 +167,11 @@ parameter conversions, region extraction and winding, plane fit, portals, room a
 platform flags (`collider.platform`), start region, and the binary layout above. Room assignment
 (`AssignRoomsFromPSXRooms`): with Room objects in the scene, each region's `roomIndex` is the
 smallest-volume room whose world box, 0.5 m larger per side, contains the region centroid (XZ mean
-of its vertices, Y from its plane), else 0xFF; the room indices are the room block's (2.9). Only a
+of its vertices, Y from its plane), else 0xFF; the room indices are the room block's (2.9). This
+exporter first tries the boxes without the margin and uses the 0.5 m boxes only when none holds
+the centroid (ties: lower index): with the margin alone, a region lying inside a room at a doorway
+went to the smaller room beyond the door (or an equal-sized room listed first), and psxsplash, which
+starts the portal walk in the player's region's room, started it there. Only a
 scene without Room objects falls back to numbering connectivity islands. Then
 `ApplyWalkoffZones` (the `walkoff` component, active objects only): for each boundary edge j of each
 region, the midpoint of its two XZ vertices at the region plane's Y; if any zone's world box (the
