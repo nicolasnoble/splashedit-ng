@@ -18471,6 +18471,89 @@ void testBumpNeedScreenLayers() {
     CHECK(need(tiles, "bigtiles") == plainNeed + 28 * 31 * 20 + 8);
 }
 
+// The two per-primitive terms the bump estimate gained with the sprite and
+// tilemap ones: a blended Box, Line or Progress bar's TPage
+// (psxsplash UISystem::insertBlendMode), and the fog pass over a paletted
+// cutout triangle, drawn as the textured triangle again rather than an
+// untextured one (Renderer::insertFogPass).
+void testBumpNeedUiBlendAndCutoutFog() {
+    const fs::path src = SPLASHEDIT_SOURCE_DIR;
+    const fs::path project = g_outDir / "bumpneed2";
+    fs::remove_all(project);
+    fs::create_directories(project);
+    fs::copy(src / "tests" / "sprite", project, fs::copy_options::recursive);
+    splash::Scene plain = splash::loadScene(project / "sprite.scene");
+    plain.settings.script.clear();
+    plain.spriteSheets.clear();
+    plain.settings.fog.enabled = false;
+    plain.settings.edgeFade = false;  // on by default, and it draws the fog pass
+    const std::string crate = (src / "examples" / "courtyard" / "textures" / "crate.png").string();
+    auto texture = [&](splash::Scene& sc, const std::string& file, splash::BitDepth depth) {
+        for (splash::Object& o : sc.objects)
+            if (o.mesh) {
+                o.mesh->mesh = (src / "examples" / "courtyard" / "meshes" / "crate.mesh").string();
+                for (splash::Material& m : o.mesh->materials) m.texture = file, m.bitDepth = depth;
+            }
+    };
+    texture(plain, crate, splash::BitDepth::Bpp4);
+    auto need = [&](const splash::Scene& sc, const char* name) {
+        splash::ExportResult r = splash::exportSplashpack(sc, project, project / (std::string(name) + ".splashpack"));
+        for (const std::string& e : r.errors) std::fprintf(stderr, "bumpneed2 %s: %s\n", name, e.c_str());
+        CHECK(r.ok());
+        return r.stats.bumpAllocatorNeed;
+    };
+    const uint32_t plainNeed = need(plain, "plain");
+
+    // UI: an opaque Box, Line and Progress bar, then each blended in turn.
+    splash::UICanvas cv;
+    cv.name = "hud";
+    splash::UIElement box = uiBox("box", 0, 0, 40, 40);
+    splash::UIElement line;
+    line.type = splash::UIElementType::Line;
+    line.name = "line";
+    line.to = {50, 50};
+    splash::UIElement bar = uiBox("bar", 0, 60, 100, 8);
+    bar.type = splash::UIElementType::Progress;
+    splash::UIElement image = uiBox("image", 50, 0, 16, 16);
+    image.type = splash::UIElementType::Image;
+    cv.elements = {box, line, bar, image};
+    splash::Scene ui = plain;
+    ui.canvases = {cv};
+    const uint32_t uiNeed = need(ui, "ui");
+    // 16 (Rectangle) + 16 (Line) + 2 * 16 (the bar's two Rectangles) + 2 * 40 (the Image's triangles).
+    CHECK(uiNeed == plainNeed + 16 + 16 + 2 * 16 + 2 * 40);
+    const std::pair<size_t, uint32_t> blended[] = {{0, 8}, {1, 8}, {2, 2 * 8}, {3, 0}};
+    for (auto [at, tpages] : blended)
+        for (splash::UIBlend b : kAllBlends) {
+            if (b == splash::UIBlend::Opaque) continue;
+            splash::Scene sc = ui;
+            sc.canvases[0].elements[at].blend = b;
+            CHECK(need(sc, "uiblend") == uiNeed + tpages);
+        }
+
+    // Fog over the opaque crate: a 28-byte untextured pass per textured triangle.
+    splash::Scene fog = plain;
+    fog.settings.fog.enabled = true;
+    const uint32_t fogNeed = need(fog, "fog");
+    CHECK(fogNeed > plainNeed && (fogNeed - plainNeed) % 28 == 0);
+    const uint32_t tris = (fogNeed - plainNeed) / 28;
+    // Fog over a 4bpp or 8bpp cutout: the pass is a 40-byte textured triangle.
+    for (auto [file, depth] : {std::pair{"hero.png", splash::BitDepth::Bpp4}, std::pair{"fx.png", splash::BitDepth::Bpp8}}) {
+        splash::Scene cut = plain;
+        texture(cut, (project / file).string(), depth);
+        CHECK(need(cut, "cutout") == plainNeed);  // no fog, no mask pass
+        cut.settings.fog.enabled = true;
+        CHECK(need(cut, "cutoutfog") == plainNeed + tris * 40);
+        cut.settings.fog.enabled = false;
+        cut.settings.edgeFade = true;  // the edge fade draws the same pass
+        CHECK(need(cut, "cutoutfade") == plainNeed + tris * 40);
+    }
+    // A 16bpp cutout has no palette to mask with, so its pass stays untextured.
+    splash::Scene direct = fog;
+    texture(direct, (project / "hero.png").string(), splash::BitDepth::Bpp16);
+    CHECK(need(direct, "cutout16") == fogNeed);
+}
+
 // The tilemap chunk, byte for byte as psxsplash's tilesystem.cpp reads it
 // (SplashEdit's PSXTilemapExporter.Flatten and PSXSceneWriter), and each
 // problem export refuses it for.
@@ -26156,6 +26239,7 @@ int main(int argc, char** argv) {
     testTilemapModel();
     testTilemapExport();
     testBumpNeedScreenLayers();
+    testBumpNeedUiBlendAndCutoutFog();
     testTilemapEdits();
     testTilemapFlood();
     testTileBrushColour();
