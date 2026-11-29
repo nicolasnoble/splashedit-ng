@@ -1,5 +1,6 @@
 # Triangles psxsplash lost or bent, as Play shows them. A development engine
 # prints "psxsplash: render lost ot O skinnear S leaf L clamp C of T tris"
+# (newer engines add fields after it, `full F` last)
 # every 60 frames that lost any. The editor runs a fake pcsx-redux
 # (SPLASHEDIT_REDUX, a shell script) that prints a peak line, then two such
 # reports in turn until a flag file appears, then nothing; it execs
@@ -28,7 +29,9 @@ flagFrom = os.path.join(work, 'flag.src')
 with open(flagFrom, 'wb') as fh:
     fh.write(b'go\n')
 A = 'psxsplash: render lost ot 5 skinnear 0 leaf 30 clamp 2 of 1500 tris'
-B = 'psxsplash: render lost ot 0 skinnear 3 leaf 10 clamp 9 of 1500 tris'
+# B is psxsplash#156's longer line, whose last field counts triangles dropped
+# because the primitive buffer was full.
+B = 'psxsplash: render lost ot 0 skinnear 3 leaf 10 clamp 9 of 1500 tris clip 0 split 0 eq 4294967295 0 refused 0 full 4'
 redux = os.path.join(work, 'fake-redux.sh')
 with open(redux, 'w', newline='\n') as fh:
     # The reports come from a background loop (at most 3 minutes of them);
@@ -41,8 +44,9 @@ os.chmod(redux, os.stat(redux).st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IX
 ENV = dict(os.environ, SPLASHEDIT_REDUX=redux, SPLASHEDIT_PSXSPLASH=engine)
 
 WORDS_A = '5 triangles past the draw distance, 2 squashed at the screen edge, 30 near-camera pieces drawn rough'
-WORDS_B = '3 skinned triangles too close to the camera, 9 squashed at the screen edge, 10 near-camera pieces drawn rough'
-WORST = ('render: In Play, most in any 60 frames: 5 triangles past the draw distance, 3 skinned too close to the camera, '
+WORDS_B = ('4 triangles dropped, primitive buffer full, 3 skinned too close to the camera, 9 squashed at the screen edge, '
+           '10 near-camera pieces drawn rough')
+WORST = ('render: In Play, most in any 60 frames: 4 triangles dropped, primitive buffer full, 5 past the draw distance, 3 skinned too close to the camera, '
          '9 squashed at the screen edge, 30 near-camera pieces drawn rough.')
 
 

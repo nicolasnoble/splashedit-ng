@@ -584,6 +584,8 @@ bool parseRenderLost(const std::string& line, RenderLost* out) {
     if (std::sscanf(line.c_str() + at + std::strlen(tag), "%u skinnear %u leaf %u clamp %u of %u tris", &l.ot, &l.skinNear,
                     &l.leaf, &l.clamp, &l.tris) != 5)
         return false;
+    const size_t full = line.find(" full ", at);
+    if (full != std::string::npos && std::sscanf(line.c_str() + full, " full %u", &l.full) != 1) return false;
     *out = l;
     return true;
 }
@@ -601,6 +603,7 @@ std::string describeRenderLost(const RenderLost& lost) {
         named = named || triangles;
         s += what;
     };
+    add(lost.full, "", " dropped, primitive buffer full", true);
     add(lost.ot, "", " past the draw distance", true);
     add(lost.skinNear, " skinned", " too close to the camera", true);
     add(lost.clamp, "", " squashed at the screen edge", true);
@@ -615,6 +618,7 @@ RenderLost maxRenderLost(const RenderLost& a, const RenderLost& b) {
     m.leaf = std::max(a.leaf, b.leaf);
     m.clamp = std::max(a.clamp, b.clamp);
     m.tris = std::max(a.tris, b.tris);
+    m.full = std::max(a.full, b.full);
     return m;
 }
 
