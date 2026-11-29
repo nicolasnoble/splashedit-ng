@@ -7,6 +7,7 @@
 #include <chrono>
 #include <deque>
 #include <filesystem>
+#include <functional>
 #include <future>
 #include <memory>
 #include <optional>
@@ -99,6 +100,11 @@ struct State {
     // The Scene view out in its own window, as it last drew there (in that
     // window's coordinates); empty while it is not out.
     ImRect viewWindowRect;
+    // A point in the main window (its UI coordinates) in the Scene view's own
+    // window's, through where the two are on the desktop: where a drag out of
+    // the Project panel was let go over that window. Set by the shell; empty,
+    // or nullopt while that window is not open.
+    std::function<std::optional<ImVec2>(ImVec2)> toViewWindow;
     // The Scene tab was in front last frame: picked again while the Scene view
     // is out, its window comes to the front.
     bool sceneTabWas = true;

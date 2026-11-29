@@ -4594,8 +4594,9 @@ static void assetDragHint(State& st, ImDrawList* dl, const editor::Document& doc
 // of it at the hit point, its +Z out of the surface and its top up a wall or
 // away from the viewer on a floor (splash::decalPlacement), 1 m wide and as
 // tall as the image's aspect, selected. One undo step.
-static void placeDecal(State& st, editor::Document& doc, const viewport::Ps1View& view, const std::string& texture, ImVec2 pos) {
-    const std::optional<viewport::Ps1View::SurfaceHit> hit = view.pickSurface(pos, st.viewportRect.Min, st.viewportRect.GetSize());
+static void placeDecal(State& st, editor::Document& doc, const viewport::Ps1View& view, const std::string& texture, ImVec2 pos,
+                       const ImRect& in) {
+    const std::optional<viewport::Ps1View::SurfaceHit> hit = view.pickSurface(pos, in.Min, in.GetSize());
     if (!hit) {
         notify(st, "Drop the texture on a wall or floor to place a decal there", true);
         return;
@@ -4642,6 +4643,15 @@ static void placeDecal(State& st, editor::Document& doc, const viewport::Ps1View
     notify(st, "Added " + name, false);
 }
 
+// A drag out of the Project panel let go over the Scene view out in its own
+// window (#345): where, in that window's coordinates, when on its view.
+static std::optional<ImVec2> onViewWindow(const State& st, ImVec2 pos) {
+    if (!viewOut(st) || !st.toViewWindow || st.viewWindowRect.GetWidth() <= 0) return std::nullopt;
+    const std::optional<ImVec2> at = st.toViewWindow(pos);
+    if (!at || !st.viewWindowRect.Contains(*at)) return std::nullopt;
+    return at;
+}
+
 // What the Project panel asked for this frame: files dropped on the scene or
 // an asset field, opened, reimported, or an object to show.
 static void assetRequests(State& st, editor::Document& doc, const viewport::Ps1View& view) {
@@ -4667,12 +4677,18 @@ static void assetRequests(State& st, editor::Document& doc, const viewport::Ps1V
                     }
                     break;
                 }
+                // Not on one of this window's targets: maybe on the Scene view's own window.
+                const std::optional<ImVec2> there = onViewWindow(st, r.pos);
                 if (r.type == T::Texture) {
-                    if (st.viewportRect.GetWidth() > 0 && st.viewportRect.Contains(r.pos)) placeDecal(st, doc, view, r.path, r.pos);
+                    if (st.viewportRect.GetWidth() > 0 && st.viewportRect.Contains(r.pos))
+                        placeDecal(st, doc, view, r.path, r.pos, st.viewportRect);
+                    else if (there)
+                        placeDecal(st, doc, view, r.path, *there, st.viewWindowRect);
                     break;
                 }
                 if (r.type != T::Model && r.type != T::Mesh && r.type != T::Prefab) break;
                 std::optional<ModelTarget> to = modelTargetAt(st, view, r.pos);
+                if (!to && there) to = ModelTarget{.at = dropPoint(view, st.viewWindowRect, *there)};
                 if (!to) break;
                 if (r.type == T::Model) importModelFile(st, doc, view, utf8(abs), *to);
                 else if (r.type == T::Prefab) placePrefab(st, doc, view, r.path, *to);
