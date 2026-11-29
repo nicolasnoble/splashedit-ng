@@ -1657,9 +1657,13 @@ std::array<int, 2> uiPositionTrackStart(const UIElement& e, const VramSettings& 
 
 // psxsplash render buffer sizing. Fragment bytes are a 4-byte chain word plus
 // the psyqo primitive: GouraudTriangle 6 words, GouraudTexturedTriangle 9,
-// Rectangle 3, Sprite 4, Line 3, TPage 1.
+// Rectangle 3, Sprite 4, Line 3, TPage 1, TexturedQuad 9, MaskControl 1 and
+// psxsplash screenfx.cpp's one-word TexWindow.
 constexpr uint32_t kFragGouraudTri = 28, kFragTexturedTri = 40, kFragRect = 16, kFragSprite = 20, kFragLine = 16,
-                   kFragTPage = 8;
+                   kFragTPage = 8, kFragTexturedQuad = 40, kFragMaskControl = 8, kFragTexWindow = 8;
+// The screen psxsplash draws: the pack's video mode byte is 0, 320x240 progressive
+// and double buffered (psxsplash screenmode.hh screenModeFor).
+constexpr int kScreenW = 320, kScreenH = 240;
 // A triangle crossing the near plane is split up to MAX_SUBDIV_DEPTH (5) times,
 // up to 32 pieces. How many cross it in one frame is not known here; this
 // allowance (16 such triangles, textured and fogged) is a guess, which is why
@@ -1728,14 +1732,26 @@ static uint32_t clutCycleBumpBytes(const VramLayout& vram) {
 // distance of one camera position (`streamTris`, whole regions, all around the
 // camera), each at the costliest fragment size.
 static uint32_t bumpAllocatorNeed(const Scene& scene, const std::vector<ExpObject>& objs, const std::vector<bool>& streamed,
-                                  uint64_t streamTris, const std::vector<UICanvas>& canvases) {
+                                  uint64_t streamTris, const std::vector<UICanvas>& canvases, const VramLayout& vram) {
     // The edge fade draws the same second fragment as fog, fog on or off.
     const bool fog = scene.settings.fog.enabled || scene.settings.edgeFade;
+    // The fog pass over a paletted cutout triangle with a fog mask CLUT (tri
+    // flag 0x2) is the triangle again, textured, not an untextured one
+    // (psxsplash Renderer::insertFogPass).
+    auto fogBytes = [&](const ExpObject& e, const PsxTri& t) -> uint64_t {
+        if (!fog) return 0;
+        const PsxTexture* tex = e.finalTextures[size_t(t.textureIndex)];
+        const bool masked = tex->cutout && tex->hasPalette &&
+                            ((tex->bitDepth == BitDepth::Bpp4 && vram.fogMaskClut4 >= 0) ||
+                             (tex->bitDepth == BitDepth::Bpp8 && vram.fogMaskClut8 >= 0));
+        return masked ? kFragTexturedTri : kFragGouraudTri;
+    };
     uint64_t n = kFragTPage + kNearPlaneAllowance;
     // A shiny triangle draws its overlay (a textured triangle), and with a
     // half blend under fog a texture page before the fog pass; a scene with
     // any shine one more texture page a frame (psxsplash insertShinePass).
     bool anyShine = false, streamShine = false;
+    uint64_t streamFog = 0;
     auto shineBytes = [&](const ExpObject& e, const PsxTri& t) -> uint64_t {
         if (!t.shine || !e.shineTexture) return 0;
         const bool half = e.shine && e.shine->blend == ShineBlend::Half;
@@ -1744,23 +1760,69 @@ static uint32_t bumpAllocatorNeed(const Scene& scene, const std::vector<ExpObjec
     for (size_t i = 0; i < objs.size(); i++) {
         for (const PsxTri& t : objs[i].tris) {
             if (t.shine && objs[i].shineTexture) (streamed[i] ? streamShine : anyShine) = true;
-            if (streamed[i]) continue;
-            n += (t.textureIndex < 0 ? kFragGouraudTri : kFragTexturedTri + (fog ? kFragGouraudTri : 0)) + shineBytes(objs[i], t);
+            if (streamed[i]) {
+                if (t.textureIndex >= 0) streamFog = std::max(streamFog, fogBytes(objs[i], t));
+                continue;
+            }
+            n += (t.textureIndex < 0 ? kFragGouraudTri : kFragTexturedTri + fogBytes(objs[i], t)) + shineBytes(objs[i], t);
         }
     }
     if (anyShine || streamShine) n += kFragTPage;
-    n += streamTris * (kFragTexturedTri + (fog ? kFragGouraudTri : 0) + (streamShine ? kFragTexturedTri + kFragTPage : 0));
+    if (fog) streamFog = std::max<uint64_t>(streamFog, kFragGouraudTri);
+    n += streamTris * (kFragTexturedTri + streamFog + (streamShine ? kFragTexturedTri + kFragTPage : 0));
+    // A blended Box, Progress bar or Line sets its blend mode with a TPage per
+    // primitive (psxsplash UISystem::insertBlendMode). An Image's sprite and
+    // TPage (28) are less than its two triangles (80), so it counts as those.
     for (const UICanvas& cv : canvases)
         for (const UIElement& el : cv.elements) switch (el.type) {
-                case UIElementType::Box: n += kFragRect; break;
-                case UIElementType::Progress: n += 2 * kFragRect; break;
-                case UIElementType::Line: n += kFragLine; break;
+                case UIElementType::Box: n += kFragRect + (el.blend != UIBlend::Opaque ? kFragTPage : 0); break;
+                case UIElementType::Progress: n += 2 * (kFragRect + (el.blend != UIBlend::Opaque ? kFragTPage : 0)); break;
+                case UIElementType::Line: n += kFragLine + (el.blend != UIBlend::Opaque ? kFragTPage : 0); break;
                 case UIElementType::Image: n += 2 * kFragTexturedTri; break;
                 case UIElementType::Text:
                     if (!effectiveFont(cv, el).empty()) n += kFragTPage + uint64_t(kUiTextMax) * kFragSprite;
                     break;
             }
     return uint32_t(std::min<uint64_t>((n + 3) & ~uint64_t(3), UINT32_MAX));
+}
+
+// The 2D layers and screen effects a frame can draw. Sprites: Lua's
+// Sprite.Create makes up to SPRITE_MAX (128), each a TexturedQuad when flipped
+// or scaled, and a TPage per (layer, sheet) bucket drawn, SPRITE_LAYERS (12) a
+// sheet (psxsplash SpriteSystem::renderOT). The tilemap: a Sprite per non-empty
+// cell under the screen and one TPage (TileSystem::renderOT). Screen effects,
+// from Lua's Screen calls or a cutscene's screen tracks (ScreenFx::drawWorld,
+// drawOverlayPasses): the letterbox's 2 rectangles; the fade's dithered sprite
+// (TPage, 2 texture windows, Sprite) or its full pass (TPage, Rectangle); the
+// subtract, add and flash passes; and the trail's TPage and Sprite per 64-pixel
+// strip, or on the frame it turns on or off a MaskControl instead.
+static uint32_t screenLayersBumpBytes(const Scene& scene, bool lua, bool screenTracks) {
+    constexpr uint64_t kSpriteMax = 128, kSpriteLayers = 12;
+    uint64_t n = 0;
+    if (lua && !scene.spriteSheets.empty())
+        n += kSpriteMax * kFragTexturedQuad + std::min(kSpriteMax, kSpriteLayers * scene.spriteSheets.size()) * kFragTPage;
+    if (scene.tilemap) {
+        const Tilemap& tm = *scene.tilemap;
+        const int ts = tilesetIndex(tm, scene.spriteSheets);
+        if (ts >= 0) {
+            const SpriteSheet& sheet = scene.spriteSheets[size_t(ts)];
+            const int tw = std::clamp(sheet.cellW, 1, 255), th = std::clamp(sheet.cellH, 1, 255);
+            // A screen span of W pixels at any scroll touches at most ceil((W - 1) / tile) + 1 tiles.
+            const uint64_t cols = uint64_t(std::min(tm.width, (kScreenW - 2 + tw) / tw + 1));
+            const uint64_t rows = uint64_t(std::min(tm.height, (kScreenH - 2 + th) / th + 1));
+            const FlatTilemap ft = flattenTilemap(tm);
+            uint64_t filled = 0;
+            for (size_t c = 0; c < ft.cells.size(); c += 2) filled += ft.cells[c] != 0xFF;
+            const uint64_t cells = std::min(cols * rows, filled);
+            if (cells > 0) n += cells * kFragSprite + kFragTPage;
+        }
+    }
+    if (lua || screenTracks) {
+        const uint64_t strips = (kScreenW + 63) / 64;
+        n += 2 * kFragRect + std::max(kFragTPage + kFragRect, kFragTPage + 2 * kFragTexWindow + kFragSprite) +
+             3 * (kFragTPage + kFragRect) + std::max<uint64_t>(kFragMaskControl, strips * (kFragTPage + kFragSprite));
+    }
+    return uint32_t(std::min<uint64_t>(n, UINT32_MAX));
 }
 
 // ---- memory card table (v21; psxsplash splashpack.cpp SPLASHPACKMemcard)
@@ -3294,8 +3356,24 @@ static ExportResult exportSplashpackBaked(const Scene& scene, const fs::path& ro
     st.particleBumpBytes = uint32_t(st.particleMax) * particles::kBumpBytes;
 
     BinWriter w;
-    st.bumpAllocatorNeed = bumpAllocatorNeed(scene, exporters, streamed, st.streamDrawTris, canvases) +
+    st.bumpAllocatorNeed = bumpAllocatorNeed(scene, exporters, streamed, st.streamDrawTris, canvases, vram) +
                            uint32_t(shadows.size()) * shadow::kBumpBytes + st.particleBumpBytes + clutCycleBumpBytes(vram);
+    {
+        auto screenTrack = [](const std::vector<CutsceneTrack>& tracks) {
+            return std::any_of(tracks.begin(), tracks.end(), [](const CutsceneTrack& t) {
+                return t.type == TrackType::ScreenFade || t.type == TrackType::ScreenFadeColor ||
+                       t.type == TrackType::Letterbox || t.type == TrackType::Shake || t.type == TrackType::Trail;
+            });
+        };
+        bool screenTracks = false;
+        for (const Cutscene& c : scene.cutscenes) screenTracks = screenTracks || screenTrack(c.tracks);
+        for (const Animation& a : scene.animations) screenTracks = screenTracks || screenTrack(a.tracks);
+        const bool lua = !luaFiles.empty();
+        st.bumpAllocatorNeed += screenLayersBumpBytes(scene, lua, screenTracks);
+        // Palette cycling's uploads sit between two MaskControls, the second only
+        // while a trail forces the mask bit (psxsplash Renderer::emitPaletteUploads).
+        if (clutCycleBumpBytes(vram) > 0) st.bumpAllocatorNeed += kFragMaskControl + (lua || screenTracks ? kFragMaskControl : 0);
+    }
     // A background showing adds a sprite (20 bytes as a fragment) and a TPage
     // (8) per image column and layer tile, every frame.
     {
