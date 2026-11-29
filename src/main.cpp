@@ -133,6 +133,16 @@ editor::WindowRect windowRectOf(SDL_Window* win) {
     return r;
 }
 
+// A point in one window's UI coordinates (scaled by `fromScale`) in another's,
+// through where both are on the desktop (#345).
+ImVec2 uiPointIn(SDL_Window* from, float fromScale, ImVec2 p, SDL_Window* to, float toScale) {
+    int fx = 0, fy = 0, tx = 0, ty = 0;
+    SDL_GetWindowPosition(from, &fx, &fy);
+    SDL_GetWindowPosition(to, &tx, &ty);
+    return ImVec2(ui::toUi(float(fx) + ui::toWindow(p.x, fromScale) - float(tx), toScale),
+                  ui::toUi(float(fy) + ui::toWindow(p.y, fromScale) - float(ty), toScale));
+}
+
 // The backend's IME hook, handed the text cursor in window coordinates.
 void (*g_backendSetImeData)(ImGuiContext*, ImGuiViewport*, ImGuiPlatformImeData*) = nullptr;
 void setImeDataScaled(ImGuiContext* ctx, ImGuiViewport* vp, ImGuiPlatformImeData* data) {
@@ -185,6 +195,11 @@ struct Action {
     // --in <panel>: the input goes to that panel's own window (#345) and an
     // @name is one of its controls; -1 the main window.
     int panel = -1;
+    // --drag-into <panel>: a Drag in the main window let go over that panel's
+    // own window, on its control `endTarget` (plus ex, ey).
+    int endPanel = -1;
+    std::string endTarget;
+    float ex = 0, ey = 0;
 };
 
 struct Args {
@@ -548,6 +563,28 @@ Args parse(int argc, char** argv) {
             } else {
                 std::sscanf(v, "%f,%f,%f,%f,%d", &act.x0, &act.y0, &act.x1, &act.y1, &act.button);
             }
+            a.actions.push_back(act);
+        } else if (!std::strcmp(argv[i], "--drag-into")) {
+            // --drag-into <panel> @from[,dx,dy] @to[,dx,dy]: pressed on a main
+            // window control, let go over one of that panel's own window's (#345).
+            Action act(Action::Drag);
+            const char* v = next();
+            act.endPanel = panelByName(v);
+            if (act.endPanel < 0) {
+                std::fprintf(stderr, "--drag-into wants %s\n", panelNames().c_str());
+                std::exit(2);
+            }
+            const char* from = next();
+            const char* to = next();
+            if (from[0] != '@' || to[0] != '@') {
+                std::fprintf(stderr, "--drag-into %s: wants @from[,dx,dy] @to[,dx,dy]\n", v);
+                std::exit(2);
+            }
+            parseTarget(from, act);
+            Action end(Action::Drag);
+            parseTarget(to, end);
+            act.endTarget = end.target, act.ex = end.dx, act.ey = end.dy;
+            act.button = 0;
             a.actions.push_back(act);
         } else if (!std::strcmp(argv[i], "--wheel")) {
             Action act(Action::Wheel);
@@ -1002,6 +1039,12 @@ int main(int argc, char** argv) {
     int frame = 0;
     bool running = true;
     ImGuiContext* mainCtx = ImGui::GetCurrentContext();
+    // Where a drag out of the Project panel was let go, over the Scene view's own window.
+    state.toViewWindow = [&](ImVec2 p) -> std::optional<ImVec2> {
+        SDL_Window* vw = g_panels[size_t(editor::DetachPanel::View)].win;
+        if (!vw) return std::nullopt;
+        return uiPointIn(window, g_uiScale, p, vw, uiScaleOf(vw));
+    };
     // Opens, draws and closes the panels' own windows (#345), after the main
     // window has rendered and before it swaps; `shot` (when not empty) also
     // writes each open one beside it, as <shot>-<panel>.png.
@@ -1282,6 +1325,18 @@ int main(int argc, char** argv) {
                     if (a.kind == Action::Move) a.x1 = c.x, a.y1 = c.y;
                     else a.x0 = c.x, a.y0 = c.y;
                     if (a.kind == Action::Drag) a.x1 = c.x - a.dx + a.dx1, a.y1 = c.y - a.dy + a.dy1;
+                }
+                if (a.endPanel >= 0 && frame == actionStart[i] && !held) {
+                    // --drag-into: the end on that panel's window, in this window's coordinates.
+                    const PanelOs& po = g_panels[size_t(a.endPanel)];
+                    const auto it = po.win ? po.named.find(a.endTarget) : po.named.end();
+                    if (it == po.named.end())
+                        std::fprintf(stderr, "@%s: no such control drawn in %s\n", a.endTarget.c_str(),
+                                     editor::detachPanelName(editor::DetachPanel(a.endPanel)));
+                    const ImVec2 e = it == po.named.end() ? ImVec2(-100, -100)
+                                                          : uiPointIn(po.win, uiScaleOf(po.win), it->second.GetCenter() + ImVec2(a.ex, a.ey),
+                                                                      window, g_uiScale);
+                    a.x1 = e.x, a.y1 = e.y;
                 }
                 if (frame >= actionStart[i] && frame < actionStart[i] + actionFrames(a)) playAction(aio, a, frame - actionStart[i]);
                 if (frame != actionStart[i] || held) continue;

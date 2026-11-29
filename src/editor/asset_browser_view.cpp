@@ -514,6 +514,7 @@ void AssetBrowser::folderTree(ImDrawList*, ImRect r) {
 
 void AssetBrowser::itemInput(const AssetEntry& e, ImRect r, bool hovered) {
     if (e.type == AssetType::Folder) m_folderTargets.push_back({r, e.path});
+    nameRect("assets.item/" + e.path, r);  // scripted tests
     if (!hovered) return;
     if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
         m_selected = e.path;

@@ -22,7 +22,8 @@
 #  - View > Panels > Scene View in Own Window: the 3D view draws the scene in
 #    its own window (not blank), a click on a marker there selects, its move
 #    gizmo drags, its shortcuts save, a model dropped on it lands where the
-#    pointer meets the scene there; the main window gives the Scene tab's
+#    pointer meets the scene there, and so does a mesh dragged onto it out of
+#    the Project panel in the main window; the main window gives the Scene tab's
 #    room to the bottom dock (no hole), to the Game view while a game runs,
 #    or with neither says where it went. Closed or Attach, it comes back where
 #    it was; out or not and where are saved (view_detached=, view_window=).
@@ -357,6 +358,25 @@ check('view-drop: the model dropped on its window was added', dropped is not Non
       [l for l in lines if 'import' in l.lower()][-4:])
 check('view-drop: where the pointer met the floor there', dropped is not None and abs(dropped[1]) < 0.3 and
       (abs(dropped[0]) > 1e-3 or abs(dropped[2]) > 1e-3), dropped)
+
+# A mesh dragged out of the Project panel in the main window and let go over
+# the Scene view's own window lands where the pointer meets the scene there,
+# as on the main window's Scene view. The main window narrower (900 wide) and
+# that window beside it, so the pointer leaves the one for the other.
+def top_names(project):
+    import json
+    return [o.get('name') for o in json.load(open(os.path.join(project, 'courtyard.scene')))['objects']]
+
+
+lines, c, cfg, shot = run('view-asset', ['--size', '900x960', '--wait', '10', '--click', '@assets.tree/meshes', '--wait', '5',
+                                         '--drag-into', 'view', '@assets.item/meshes/crate.mesh', '@vp.view,0,180', '--wait', '10',
+                                         '--in', 'view', '--key', 'ctrl+s', '--wait', '10'],
+                          'view_detached=1\nview_window=1260,100,340,600\n', play=False)
+added = [n for n in top_names(last_project) if n not in top_names(example)]
+check('view-asset: the mesh dragged onto its window was added at the top level', added == ['crate'], added)
+placed = object_pos(last_project, 'crate') if added else None
+check('view-asset: where the pointer met the floor there', placed is not None and abs(placed[1]) < 0.3 and
+      (abs(placed[0]) > 1e-3 or abs(placed[2]) > 1e-3), placed)
 
 # Out while a game runs: the game takes the whole Scene tab, no split.
 lines, c, cfg, shot = run('view-game', [], 'view_detached=1\nview_window=40,50,620,500\n')
