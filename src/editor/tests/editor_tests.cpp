@@ -17537,8 +17537,9 @@ void testPaletteSidecar() {
         CHECK(find(plainPack, plainEntry).size() == 1);
         // The record is all the pack grew by (it is 4-aligned and 24 bytes long).
         CHECK(pack.size() == plainPack.size() + 24);
-        // Bump: one 16-byte upload head, the span 0..3 (2 words) and the flush word.
-        CHECK(cycled.stats.bumpAllocatorNeed == plain.stats.bumpAllocatorNeed + 16 + 4 * 3);
+        // Bump: one 16-byte upload head, the span 0..3 (2 words), the flush word
+        // and the MaskControl after the uploads (no Lua, so no trail's second).
+        CHECK(cycled.stats.bumpAllocatorNeed == plain.stats.bumpAllocatorNeed + 16 + 4 * 3 + 8);
     }
     // A sidecar the export cannot use stops it, naming the file.
     put("t.png.palette.json", R"({"version":1,"cycles":[{"first":2,"count":9,"stepSeconds":1}]})");
@@ -18252,6 +18253,67 @@ void testTilemapModel() {
     splash::saveScene(s, dir / "rt3.scene");
     CHECK(readAll(dir / "rt3.scene").find("tilemap") == std::string::npos);
     CHECK(!splash::loadScene(dir / "rt3.scene").tilemap);
+}
+
+// The bump allocator estimate counts what Lua's sprites (128 flipped quads and
+// a TPage per layer and sheet), the tilemap (a sprite per drawn cell under the
+// screen and a TPage) and the screen effects (Lua or screen tracks) take a
+// frame, and only when the scene has them: a plain scene keeps the estimate
+// origin/main gave it.
+void testBumpNeedScreenLayers() {
+    const fs::path src = SPLASHEDIT_SOURCE_DIR;
+    const fs::path project = g_outDir / "bumpneed";
+    fs::remove_all(project);
+    fs::create_directories(project);
+    fs::copy(src / "tests" / "sprite", project, fs::copy_options::recursive);
+    splash::Scene base = splash::loadScene(project / "sprite.scene");
+    for (splash::Object& o : base.objects)
+        if (o.mesh) {
+            o.mesh->mesh = (src / "examples" / "courtyard" / "meshes" / "crate.mesh").string();
+            for (splash::Material& m : o.mesh->materials) m.texture = (src / "examples" / "courtyard" / "textures" / "crate.png").string();
+        }
+    auto need = [&](const splash::Scene& sc, const char* name) {
+        splash::ExportResult r = splash::exportSplashpack(sc, project, project / (std::string(name) + ".splashpack"));
+        for (const std::string& e : r.errors) std::fprintf(stderr, "bumpneed %s: %s\n", name, e.c_str());
+        CHECK(r.ok());
+        return r.stats.bumpAllocatorNeed;
+    };
+    splash::Scene plain = base;
+    plain.settings.script.clear();
+    plain.spriteSheets.clear();
+    const uint32_t plainNeed = need(plain, "plain");
+    CHECK(plainNeed == 34552);  // origin/main's estimate for this scene
+    splash::Scene sheets = plain;  // sheets but no Lua to create sprites from them
+    sheets.spriteSheets = base.spriteSheets;
+    CHECK(need(sheets, "sheets") == plainNeed);
+    // Lua: the screen effects, 2 * 16 + 44 + 3 * 24 + 5 strips * 28.
+    splash::Scene lua = plain;
+    lua.settings.script = base.settings.script;
+    const uint32_t luaNeed = need(lua, "lua");
+    CHECK(luaNeed == plainNeed + 288);
+    // Lua and two sheets: 128 quads (40) and 2 * 12 TPages (8).
+    const uint32_t spriteNeed = need(base, "sprites");
+    CHECK(spriteNeed > luaNeed);
+    CHECK(spriteNeed == luaNeed + 128 * 40 + 24 * 8);
+    // A 4x3 map of 12x8 tiles, 9 drawn: all under the screen, a sprite (20) each and a TPage.
+    splash::Tilemap t;
+    t.tileset = "fx";
+    t.resize(4, 3);
+    splash::TileBrush floor, hole;
+    floor.name = "floor", floor.cell = 0;
+    hole.name = "hole", hole.cell = -1;
+    t.brushes = {floor, hole};
+    t.cells = {0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 0, -1};
+    splash::Scene tiles = sheets;
+    tiles.tilemap = t;
+    const uint32_t tileNeed = need(tiles, "tiles");
+    CHECK(tileNeed > plainNeed);
+    CHECK(tileNeed == plainNeed + 9 * 20 + 8);
+    // A 64x64 map, every cell drawn: only the screen's 28x31 tiles at most.
+    t.resize(64, 64);
+    t.cells.assign(size_t(64 * 64), 0);
+    tiles.tilemap = t;
+    CHECK(need(tiles, "bigtiles") == plainNeed + 28 * 31 * 20 + 8);
 }
 
 // The tilemap chunk, byte for byte as psxsplash's tilesystem.cpp reads it
@@ -25937,6 +25999,7 @@ int main(int argc, char** argv) {
     testUiBlendTexturedExport();
     testTilemapModel();
     testTilemapExport();
+    testBumpNeedScreenLayers();
     testTilemapEdits();
     testTilemapFlood();
     testTileBrushColour();
