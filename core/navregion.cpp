@@ -152,28 +152,6 @@ void fitPlane(NavRegion& r, const std::vector<Vec3>& pts) {
     r.surfaceType = slope < 3.f ? 0 : slope < 25.f ? 1 : 2;
 }
 
-// PSXNavRegionBuilder.AssignRoomsFromPSXRooms: the smallest room whose box,
-// 0.5 larger per side, holds the region's centroid; 0xFF outside them all.
-void assignRoomsFromBoxes(NavMesh& nav, const std::vector<Bounds>& rooms) {
-    for (NavRegion& reg : nav.regions) {
-        const Vec3 c = centroid(reg);
-        uint8_t best = 0xFF;
-        float bestVolume = 0;
-        for (size_t r = 0; r < rooms.size() && r < 0xFF; r++) {
-            const Vec3 mn = rooms[r].min() - Vec3{0.5f, 0.5f, 0.5f};
-            const Vec3 mx = rooms[r].max() + Vec3{0.5f, 0.5f, 0.5f};
-            if (c.x < mn.x || c.x > mx.x || c.y < mn.y || c.y > mx.y || c.z < mn.z || c.z > mx.z) continue;
-            const Vec3 s = mx - mn;
-            const float vol = s.x * s.y * s.z;
-            if (best == 0xFF || vol < bestVolume) {
-                best = uint8_t(r);
-                bestVolume = vol;
-            }
-        }
-        reg.roomIndex = best;
-    }
-}
-
 // PSXNavRegionBuilder.AssignRoomsByBFS (no PSXRoom volumes)
 void assignRoomsByBfs(NavMesh& nav) {
     uint8_t room = 0;
@@ -253,6 +231,39 @@ int findClosestRegion(const NavMesh& nav, Vec3 spawn) {
 }
 
 }  // namespace
+
+// PSXNavRegionBuilder.AssignRoomsFromPSXRooms, with the margin as a fallback:
+// the smallest room whose box holds the region's centroid; when none does, the
+// smallest whose box, 0.5 larger per side, holds it; 0xFF outside them all.
+// Testing the plain boxes first keeps a region lying inside a room at a doorway
+// in that room: with the margin alone, the smaller room beyond the door (or an
+// equal-sized room listed first) took it whenever its centroid came within 0.5
+// of that room's box, and psxsplash then started the portal walk there.
+// Ties keep the lower room index.
+void assignRoomsFromBoxes(NavMesh& nav, const std::vector<Bounds>& rooms) {
+    auto smallestHolding = [&](Vec3 c, float margin) {
+        uint8_t best = 0xFF;
+        float bestVolume = 0;
+        for (size_t r = 0; r < rooms.size() && r < 0xFF; r++) {
+            const Vec3 mn = rooms[r].min() - Vec3{margin, margin, margin};
+            const Vec3 mx = rooms[r].max() + Vec3{margin, margin, margin};
+            if (c.x < mn.x || c.x > mx.x || c.y < mn.y || c.y > mx.y || c.z < mn.z || c.z > mx.z) continue;
+            const Vec3 s = mx - mn;
+            const float vol = s.x * s.y * s.z;
+            if (best == 0xFF || vol < bestVolume) {
+                best = uint8_t(r);
+                bestVolume = vol;
+            }
+        }
+        return best;
+    };
+    for (NavRegion& reg : nav.regions) {
+        const Vec3 c = centroid(reg);
+        uint8_t best = smallestHolding(c, 0.f);
+        if (best == 0xFF) best = smallestHolding(c, 0.5f);
+        reg.roomIndex = best;
+    }
+}
 
 // Splits each region of `chf` (ids from `base`) along a square grid of
 // `tile` metres: a region's spans in different grid squares get different
