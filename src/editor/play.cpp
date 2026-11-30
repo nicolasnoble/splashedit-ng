@@ -663,6 +663,10 @@ splash::ExportResult reloadForPlay(const splash::Scene& scene, const fs::path& p
     return r;
 }
 
+splash::PlayMusic musicForPlay(const fs::path& projectRoot, const fs::path& dir) {
+    return splash::writePlayMusic(projectRoot, loadDiscSettings(projectRoot).tracks, dir);
+}
+
 std::vector<std::string> reduxCommand(const PlayTools& t, const fs::path& dir, const fs::path& captureScript,
                                       const fs::path& console, bool pcdrvNet) {
     std::vector<std::string> a = {utf8(t.redux), "-run", "-fastboot", "-no-ui", "-shmdisplay"};
@@ -671,6 +675,8 @@ std::vector<std::string> reduxCommand(const PlayTools& t, const fs::path& dir, c
         a.push_back(utf8(t.bios));
     }
     a.insert(a.end(), {"-loadexe", utf8(engineFor(t)), "-pcdrv", "-pcdrvbase", utf8(dir)});
+    std::error_code ec;
+    if (fs::is_regular_file(dir / splash::kPlayMusicCue, ec)) a.insert(a.end(), {"-iso", utf8(dir / splash::kPlayMusicCue)});
     if (pcdrvNet) a.push_back("-pcdrvnet");
     if (!console.empty()) a.insert(a.end(), {"-portable", utf8(console)});
     if (!captureScript.empty() && !console.empty()) a.insert(a.end(), {"-dofile", utf8(console / "capturedir.lua")});

@@ -453,6 +453,9 @@ static void togglePlay(State& st, const editor::Document& doc) {
         splash::ExportResult r = exportBuild(files, open, scene, root, playDir(), reporter);
         // Its presence at boot is what makes the game watch for live edits.
         if (r.ok() && !editor::writeReloadFlag(playDir(), 0)) r.errors.push_back("Cannot write reload.flag");
+        // The project's CD-DA music, mounted by reduxCommand; a track that fails only warns.
+        if (r.ok())
+            for (std::string& w : editor::musicForPlay(root, playDir()).warnings) r.warnings.push_back(std::move(w));
         return r;
     });
 }
