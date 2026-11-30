@@ -1238,7 +1238,7 @@ PlayMusic writePlayMusic(const fs::path& projectRoot, const std::vector<std::str
         const auto size = fs::file_size(p, fe);
         const auto time = fe ? fs::file_time_type() : fs::last_write_time(p, fe);
         key += utf8(p) + "\t" + (fe ? std::string("missing") : std::to_string(size) + "\t" +
-                                                                    std::to_string(time.time_since_epoch().count())) +
+                                                                    std::to_string(static_cast<long long>(time.time_since_epoch().count()))) +
                "\n";
     }
     {
