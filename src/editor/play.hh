@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "disc.hh"
 #include "editor/document.hh"
 #include "editor/panel_window.hh"
 #include "splashpack.hh"
@@ -291,6 +292,11 @@ std::string describeRenderLost(const RenderLost& lost);
 // Play session's maxima.
 RenderLost maxRenderLost(const RenderLost& a, const RenderLost& b);
 
+// Play's music disc in `dir` from the project's disc.json tracks
+// (splash::writePlayMusic): dir/music.cue, kept when the tracks are unchanged,
+// removed when there are none or one does not decode (a warning, not an error).
+splash::PlayMusic musicForPlay(const std::filesystem::path& projectRoot, const std::filesystem::path& dir);
+
 // Program and arguments that boot psxsplash on the files in `dir`. With a
 // `captureScript` (the editor's assets/framecapture.lua) redux also runs it
 // (-dofile), which answers capture requests (requestCapture). With a
@@ -298,6 +304,8 @@ RenderLost maxRenderLost(const RenderLost& a, const RenderLost& b);
 // console, 1 or more) redux reads its settings there (-portable) and, with a
 // captureScript, runs console/capturedir.lua first, so the capture files
 // live in `console`.
+// When dir/music.cue is there (musicForPlay) the PCdrv flags are followed by
+// -iso and it: the project's CD-DA music in the drive, scenes still over PCdrv.
 // `pcdrvNet` adds -pcdrvnet after the PCdrv flags: a relayed console whose
 // game reaches the relay over PCDRV tcp:// (relayWire).
 std::vector<std::string> reduxCommand(const PlayTools& tools, const std::filesystem::path& dir,

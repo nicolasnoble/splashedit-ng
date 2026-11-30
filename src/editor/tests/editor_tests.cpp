@@ -2566,6 +2566,84 @@ void testPlay() {
     CHECK(cmd.size() == want.size() + 2 && cmd[5] == "-bios" && cmd[6] == "/x/openbios.bin");
 }
 
+// Play's music disc (#345): the project's disc.json tracks as dir/music.cue,
+// which reduxCommand mounts with -iso; none without tracks, kept when they are
+// unchanged, rewritten when one changes, a warning (no disc) when one fails.
+void testPlayMusic() {
+    namespace fs = std::filesystem;
+    const fs::path dir = g_outDir / "playmusic";
+    fs::remove_all(dir);
+    const fs::path project = dir / "proj", play = dir / "play";
+    fs::create_directories(project / "audio");
+    fs::create_directories(play);
+    fs::copy_file(fs::path(SPLASHEDIT_SOURCE_DIR) / "tests" / "audio" / "noise22.wav", project / "audio" / "a.wav");
+    editor::PlayTools t;
+    t.redux = "/r/pcsx-redux";
+    t.psxsplash = "/x/psxsplash.ps-exe";
+    auto isoOf = [&]() -> std::string {
+        const std::vector<std::string> cmd = editor::reduxCommand(t, play);
+        for (size_t i = 0; i + 1 < cmd.size(); i++)
+            if (cmd[i] == "-iso") return cmd[i + 1];
+        return {};
+    };
+    auto slurp = [](const fs::path& f) {
+        std::ifstream in(f, std::ios::binary);
+        return std::string((std::istreambuf_iterator<char>(in)), {});
+    };
+    const fs::path cue = play / splash::kPlayMusicCue, bin = play / splash::kPlayMusicImage;
+    const std::string cueText = std::string((const char*)(play / splash::kPlayMusicCue).u8string().c_str());
+
+    // No tracks: no disc, no -iso.
+    splash::PlayMusic m = editor::musicForPlay(project, play);
+    CHECK(m.cue.empty() && !m.written && m.warnings.empty());
+    CHECK(!fs::exists(cue) && isoOf().empty());
+
+    // A track: the disc, its cue mounted.
+    splash::DiscSettings ds;
+    ds.tracks = {"audio/a.wav"};
+    CHECK(editor::saveDiscSettings(project, ds));
+    m = editor::musicForPlay(project, play);
+    CHECK(m.cue == cue && m.written && m.warnings.empty());
+    const std::string sheet = slurp(cue);
+    CHECK(sheet.find("FILE \"music.bin\" BINARY") != std::string::npos);
+    CHECK(sheet.find("TRACK 01 MODE2/2352") != std::string::npos);
+    CHECK(sheet.find("TRACK 02 AUDIO") != std::string::npos);
+    CHECK(sheet.find("TRACK 03") == std::string::npos);
+    CHECK(fs::file_size(bin) % 2352 == 0 && fs::file_size(bin) > 150 * 2352);
+    CHECK(isoOf() == cueText);
+    // -iso goes after the PCdrv flags; the rest of the command is as before.
+    const std::vector<std::string> cmd = editor::reduxCommand(t, play);
+    CHECK(cmd.size() == 12 && cmd[9] == std::string((const char*)play.u8string().c_str()) && cmd[10] == "-iso");
+
+    // Unchanged tracks: the image is not written again.
+    std::ofstream(bin, std::ios::binary | std::ios::trunc) << "kept";
+    m = editor::musicForPlay(project, play);
+    CHECK(m.cue == cue && !m.written && m.warnings.empty());
+    CHECK(slurp(bin) == "kept");
+    // A changed track: written again.
+    fs::last_write_time(project / "audio" / "a.wav", fs::last_write_time(project / "audio" / "a.wav") + std::chrono::seconds(5));
+    m = editor::musicForPlay(project, play);
+    CHECK(m.cue == cue && m.written && slurp(bin) != "kept");
+
+    // A track that is not there: a warning, no disc, no -iso.
+    ds.tracks = {"audio/a.wav", "audio/gone.wav"};
+    CHECK(editor::saveDiscSettings(project, ds));
+    m = editor::musicForPlay(project, play);
+    CHECK(m.cue.empty() && m.warnings.size() == 1);
+    CHECK(!m.warnings.empty() && m.warnings[0].rfind("music track 3: ", 0) == 0);
+    CHECK(!fs::exists(cue) && !fs::exists(bin) && isoOf().empty());
+
+    // Tracks removed: the files go.
+    ds.tracks = {"audio/a.wav"};
+    CHECK(editor::saveDiscSettings(project, ds));
+    CHECK(!editor::musicForPlay(project, play).cue.empty() && !isoOf().empty());
+    ds.tracks.clear();
+    CHECK(editor::saveDiscSettings(project, ds));
+    m = editor::musicForPlay(project, play);
+    CHECK(m.cue.empty() && m.warnings.empty());
+    CHECK(!fs::exists(cue) && !fs::exists(bin) && !fs::exists(play / splash::kPlayMusicKey) && isoOf().empty());
+}
+
 // Play with 2 linked consoles: each console's pcsx.json (the SIO1 keys redux
 // reads, Clienthost with its lowercase h), its directory and -portable
 // command, the capture redirect, the port helpers, the players setting and
@@ -26136,6 +26214,7 @@ int main(int argc, char** argv) {
     testLiveExport();
     testBlendCancel();
     testPlay();
+    testPlayMusic();
     testPlayOverlays();
     testEngineLoaderNote();
     testLinkPlay();
