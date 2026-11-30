@@ -4377,6 +4377,14 @@ void testBlocks() {
           "    Cutscene.Play(\"intro\")\n    Scene.Load(2)\n    Debug.Log(t)\n    return\nend\n");
     CHECK(lua(blockScript({{"n", "0"}, {"t", "hi"}}, {{blk("on_create"), blk("change_var", "n", {blk("sub", "", {bvar("n"), bnum("1")})})}})) ==
           "local n = 0\nlocal t = \"hi\"\n\nfunction onCreate(self)\n    n = n + (n - 1)\nend\n");
+    // CD music: the track, looping or not, and stopping it.
+    CHECK(lua(blockScript({{"n", "3"}}, {{blk("on_create"), blk("play_cdda", "true", {bnum("2")}),
+                                         blk("play_cdda", "false", {blk("add", "", {bvar("n"), bnum("1")})}),
+                                         blk("stop_cdda")}})) ==
+          "local n = 3\n\nfunction onCreate(self)\n    Audio.PlayCDDA(2, true)\n    Audio.PlayCDDA(n + 1, false)\n"
+          "    Audio.StopCDDA()\nend\n");
+    CHECK(error(blockScript({}, {{blk("on_create"), blk("play_cdda", "maybe", {bnum("2")})}})) ==
+          "stack 1, block 2 (play_cdda): \"maybe\" is not true or false");
     // C blocks and loop variables by depth.
     CHECK(lua(blockScript({{"n", "0"}},
                           {{blk("on_update"),
@@ -5062,6 +5070,8 @@ void testBlocksNewBlock() {
     CHECK(eb::newBlock("hide").args.empty() && eb::newBlock("hide").bodies.empty() && eb::newBlock("fly").op == "fly");
     CHECK(eb::newBlock("light_on").field.empty() && eb::newBlock("light_off").args.empty());
     CHECK(args(eb::newBlock("remember")) == "number=0" && eb::newBlock("remember").field.empty() && eb::newBlock("remembered").args.empty());
+    CHECK(args(eb::newBlock("play_cdda")) == "number=2" && eb::newBlock("play_cdda").field == "true" &&
+          eb::newBlock("stop_cdda").args.empty() && splash::findBlockSpec("stop_cdda")->category == "Sound and scenes");
     // Every block fits the catalogue, and the statements that need no choice make Lua as they come.
     bool shapes = true;
     for (const splash::BlockSpec& sp : splash::blockCatalogue()) {

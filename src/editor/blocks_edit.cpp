@@ -148,6 +148,7 @@ Block newBlock(std::string_view op) {
         else if (op == "set_ui_text") b.args.push_back(txt(""));
         else if (op == "change_var" || op == "wait") b.args.push_back(num("1"));
         else if (op == "repeat") b.args.push_back(num("10"));
+        else if (op == "play_cdda") b.args.push_back(num("2"));
         else if (op == "random") b.args.push_back(num(i == 0 ? "1" : "10"));
         else if (op == "fade_out" || op == "fade_in" || op == "flash") b.args.push_back(num("30"));
         else if (op == "shake") b.args.push_back(num(i == 0 ? "8" : "15"));
