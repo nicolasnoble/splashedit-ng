@@ -76,6 +76,7 @@ PlayTools loadPlayTools(const fs::path& file) {
         else if (key == "game_safe_area") t.safeArea = value == "1";
         else if (key == "game_aspect") t.tvAspect = value != "integer" && value != "square";  // square: before integer
         else if (key == "game_dither") t.dither = value != "0";
+        else if (key == "game_wireframe") t.wireframe = value == "1";
         else if (key == "game_look") t.look = int(tv::lookFromName(value.c_str()));
         else if (key == "game_overlay") t.gameOverlay = std::max(0, gameOverlayFromName(value));
         else if (key == "game_crop") t.gameCrop = std::max(0, gameCropFromName(value));
@@ -120,6 +121,7 @@ bool savePlayTools(const fs::path& file, const PlayTools& t) {
         << "game_safe_area=" << (t.safeArea ? 1 : 0) << "\n"
         << "game_aspect=" << (t.tvAspect ? "4:3" : "integer") << "\n"
         << "game_dither=" << (t.dither ? 1 : 0) << "\n"
+        << "game_wireframe=" << (t.wireframe ? 1 : 0) << "\n"
         << "game_look=" << tv::lookName(tv::Look(std::clamp(t.look, 0, 2))) << "\n"
         << "game_overlay=" << gameOverlayName(t.gameOverlay) << "\n"
         << "game_crop=" << gameCropName(t.gameCrop) << "\n"

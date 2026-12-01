@@ -885,7 +885,7 @@ static void updatePlay(State& st, const editor::Document& doc) {
         }
         for (int i = 0; i < p.players && err.empty(); ++i)
             editor::prepareConsole(editor::consoleDir(playDir(), i), !p.relayed && i == 0, p.linkPort, &err, !p.pcdrvNet,
-                                   p.tools.dither, consoleCards(i));
+                                   p.tools.dither, consoleCards(i), p.tools.wireframe);
         if (!err.empty()) {
             if (p.relay) p.relay->stop();
             p.message = "Could not start " + std::to_string(p.players) + " linked consoles: " + err;
@@ -899,7 +899,7 @@ static void updatePlay(State& st, const editor::Document& doc) {
         for (const std::string& n : relayNotes) scriptLine(nullptr, "play: relay note: " + n);
     } else {
         console = editor::consoleDir(playDir(), 0);
-        if (!editor::prepareConsole(console, false, 0, &err, false, p.tools.dither, consoleCards(0))) {
+        if (!editor::prepareConsole(console, false, 0, &err, false, p.tools.dither, consoleCards(0), p.tools.wireframe)) {
             p.message = "Could not start pcsx-redux: " + err;
             return;
         }
@@ -6484,7 +6484,7 @@ static void drawGameFrame(const State::Play& p, ImDrawList* dl, const GameFrame&
 }
 
 // Where the display bar's groups go, in order: Pause and Screenshot, the
-// safe-area guides and crop, 4:3 or integer scaling and dithering, then the
+// safe-area guides and crop, 4:3 or integer scaling, dithering and wireframe, then the
 // look. They fill the tag's row from `x` up to `maxX`; from the first that
 // does not fit, a second row from `tagMinX` up to `rowMaxX`; what does not
 // fit there either gives way.
@@ -6504,7 +6504,7 @@ static float barSegW(std::initializer_list<const char*> items) {
 }
 static GameBarFit gameBarFit(float x, float maxX, float rowMaxX, float tagMinX) {
     const float iconW = kBarIconW, pairW = iconW * 2 + space::sm;
-    const float aspectW = barSegW({"4:3", "Integer"}) + space::sm + iconW, lookW = barSegW({"RGB", "S-video", "Composite"});
+    const float aspectW = barSegW({"4:3", "Integer"}) + (space::sm + iconW) * 2, lookW = barSegW({"RGB", "S-video", "Composite"});
     GameBarFit f;
     GameBarFit::Slot* slots[] = {&f.transport, &f.safe, &f.aspect, &f.look};
     const float widths[] = {pairW, pairW, aspectW, lookW};
@@ -6521,12 +6521,13 @@ static GameBarFit gameBarFit(float x, float maxX, float rowMaxX, float tagMinX) 
 // The Game view's display bar on the row of the view's tag (`tag`) and the
 // one below, as `fit` (gameBarFit) lays it out: Pause and Screenshot, the
 // safe-area guides and crop, 4:3 or integer scaling, dithering on or off,
+// wireframe on or off,
 // and the RGB, S-video or composite look. Saved with Play's tools.
 static void gameDisplayBar(State& st, ImRect tag, const GameBarFit& fit) {
     State::Play& p = st.play;
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float h = size::field + 2, y1 = std::floor(tag.GetCenter().y - h / 2);
-    const float safeW = kBarIconW, aspectW = barSegW({"4:3", "Integer"}) + space::sm + safeW, lookW = barSegW({"RGB", "S-video", "Composite"});
+    const float safeW = kBarIconW, aspectW = barSegW({"4:3", "Integer"}) + (space::sm + safeW) * 2, lookW = barSegW({"RGB", "S-video", "Composite"});
     bool changed = false;
     float y = y1;
     auto iconAt = [&](float at) {
@@ -6577,7 +6578,7 @@ static void gameDisplayBar(State& st, ImRect tag, const GameBarFit& fit) {
         nameRect("game.crop", cr);
     }
     if (at(fit.aspect)) {
-        const float segmentW = aspectW - space::sm - safeW;
+        const float segmentW = aspectW - (space::sm + safeW) * 2;
         const int a = segmented("game.aspect", ImVec2(x, y), {"4:3", "Integer"}, p.tools.tvAspect ? 0 : 1);
         if ((a == 0) != p.tools.tvAspect) p.tools.tvAspect = a == 0, changed = true;
         if (ImGui::IsMouseHoveringRect(ImVec2(x, y), ImVec2(x + segmentW, y + h)))
@@ -6593,6 +6594,15 @@ static void gameDisplayBar(State& st, ImRect tag, const GameBarFit& fit) {
         if (iconButton("game.dither", dr, icon::grip, p.tools.dither, ditherTip.c_str()))
             p.tools.dither = !p.tools.dither, changed = true;
         nameRect("game.dither", dr);
+        // PolygonMode too (not the Scene view's wireframe): the next Play.
+        const ImRect wr = iconAt(dr.Max.x + space::sm);
+        const std::string wireTip =
+            std::string(p.tools.wireframe ? "Wireframe: on, the consoles draw their polygons as outlines"
+                                          : "Wireframe: off. Click to draw the consoles' polygons as outlines") +
+            (p.cons[0].emu.running() ? ". A change takes effect the next time Play starts" : ". Takes effect when Play starts");
+        if (iconButton("game.wireframe", wr, icon::box, p.tools.wireframe, wireTip.c_str()))
+            p.tools.wireframe = !p.tools.wireframe, changed = true;
+        nameRect("game.wireframe", wr);
     }
     if (at(fit.look)) {
         const ImVec2 lookAt(x, y);
@@ -6603,6 +6613,7 @@ static void gameDisplayBar(State& st, ImRect tag, const GameBarFit& fit) {
     }
     if (changed && !p.settingsFile.empty()) editor::savePlayTools(p.settingsFile, p.tools);
     scriptLine("game.dither", std::string("game: dither ") + (p.tools.dither ? "on" : "off"));
+    scriptLine("game.wireframe", std::string("game: wireframe ") + (p.tools.wireframe ? "on" : "off"));
     scriptLine("game.display", std::string("game: display safe ") + (p.tools.safeArea ? "on" : "off") + " aspect " +
                                    (p.tools.tvAspect ? "4:3" : "integer") + " look " +
                                    editor::tv::lookName(editor::tv::Look(std::clamp(p.tools.look, 0, 2))));

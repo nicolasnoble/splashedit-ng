@@ -46,27 +46,29 @@ static std::string jsonString(const std::string& s) {
 }
 
 // emulator.Dither: 1 is redux's default (the game's own dithering), 0 none.
+// emulator.PolygonMode: 0 filled (redux's default), 1 wireframe.
 // emulator.Mcd1 and Mcd2: the memory card files, absolute, under `cards`;
 // left out without `cards`, so redux keeps them in its -portable directory.
-static std::string emulatorHead(bool dither, const fs::path& cards) {
-    std::string head = std::string("{\"emulator\":{\"Dither\":") + (dither ? "1" : "0") + ",";
+static std::string emulatorHead(bool dither, const fs::path& cards, bool wireframe) {
+    std::string head = std::string("{\"emulator\":{\"Dither\":") + (dither ? "1" : "0") + ",\"PolygonMode\":" +
+                       (wireframe ? "1" : "0") + ",";
     if (!cards.empty())
         head += "\"Mcd1\":" + jsonString(utf8(cards / "memcard1.mcd")) + ",\"Mcd2\":" + jsonString(utf8(cards / "memcard2.mcd")) + ",";
     return head;
 }
 
-std::string linkSettings(bool server, uint16_t port, bool dither, const fs::path& cards) {
+std::string linkSettings(bool server, uint16_t port, bool dither, const fs::path& cards, bool wireframe) {
     const std::string p = std::to_string(port);
     if (server)
-        return emulatorHead(dither, cards) + "\"Debug\":{\"SIO1Server\":true,\"SIO1ServerPort\":" + p + ",\"SIO1Client\":false}}}\n";
-    return emulatorHead(dither, cards) +
+        return emulatorHead(dither, cards, wireframe) + "\"Debug\":{\"SIO1Server\":true,\"SIO1ServerPort\":" + p + ",\"SIO1Client\":false}}}\n";
+    return emulatorHead(dither, cards, wireframe) +
            "\"Debug\":{\"SIO1Server\":false,\"SIO1Client\":true,\"SIO1Clienthost\":\"127.0.0.1\","
            "\"SIO1ClientPort\":" +
            p + "}}}\n";
 }
 
-std::string noLinkSettings(bool dither, const fs::path& cards) {
-    return emulatorHead(dither, cards) + "\"Debug\":{\"SIO1Server\":false,\"SIO1Client\":false}}}\n";
+std::string noLinkSettings(bool dither, const fs::path& cards, bool wireframe) {
+    return emulatorHead(dither, cards, wireframe) + "\"Debug\":{\"SIO1Server\":false,\"SIO1Client\":false}}}\n";
 }
 
 // `project` absolute and canonical (links resolved where it exists), with no
@@ -119,7 +121,7 @@ bool prepareCards(const fs::path& dir, const fs::path& project, int consoles, st
 }
 
 bool prepareConsole(const fs::path& dir, bool server, uint16_t port, std::string* error, bool sio1, bool dither,
-                    const fs::path& cards) {
+                    const fs::path& cards, bool wireframe) {
     std::error_code ec;
     fs::create_directories(dir, ec);
     if (ec) {
@@ -127,7 +129,8 @@ bool prepareConsole(const fs::path& dir, bool server, uint16_t port, std::string
         return false;
     }
     for (const char* stale : {"capture.flag", "capture.gpd", "capture.err", "capture.gpd.part", "pause.flag"}) fs::remove(dir / stale, ec);
-    return writeText(dir / "pcsx.json", sio1 ? linkSettings(server, port, dither, cards) : noLinkSettings(dither, cards), error) &&
+    return writeText(dir / "pcsx.json", sio1 ? linkSettings(server, port, dither, cards, wireframe)
+                                                : noLinkSettings(dither, cards, wireframe), error) &&
            writeText(dir / "capturedir.lua", captureDirLua(dir), error);
 }
 

@@ -26,17 +26,21 @@ std::filesystem::path consoleDir(const std::filesystem::path& playDir, int index
 // `port` (SIO1Server), console 2 connects to 127.0.0.1:`port` (SIO1Client).
 // Every console's pcsx.json also sets emulator.Dither from `dither` (the
 // Game view's toggle, PlayTools::dither): 1 or 0. Redux reads it once, at
-// startup, and nothing sets it on a running redux.
+// startup, and nothing sets it on a running redux. emulator.PolygonMode,
+// right after it, from `wireframe` (the Game view's Wireframe toggle,
+// PlayTools::wireframe): 1 draws the polygons as wireframe, 0 filled;
+// read at startup the same way, and a redux without it ignores the key.
 // With `cards` (a directory, consoleDir(cardsDir(...), i)) it also sets
 // emulator.Mcd1 and Mcd2 to <cards>/memcard1.mcd and memcard2.mcd: redux
 // takes them as they are when absolute, so it loads, creates and saves the
 // cards there and they outlive the Play directory (#345). Without, redux
 // keeps them in its -portable directory.
-std::string linkSettings(bool server, uint16_t port, bool dither = true, const std::filesystem::path& cards = {});
+std::string linkSettings(bool server, uint16_t port, bool dither = true, const std::filesystem::path& cards = {},
+                         bool wireframe = false);
 // The pcsx.json for a console with no SIO1 link: Play with 1 console, or a
 // relayed console whose game reaches the relay over PCDRV tcp:// (redux
 // -pcdrvnet). SIO1 neither server nor client.
-std::string noLinkSettings(bool dither = true, const std::filesystem::path& cards = {});
+std::string noLinkSettings(bool dither = true, const std::filesystem::path& cards = {}, bool wireframe = false);
 
 // Where Play keeps `project`'s memory cards between sessions:
 // <prefDir>/play/<16 hex digits, FNV-1a 64 of the project's absolute,
@@ -56,9 +60,10 @@ std::string captureDirLua(const std::filesystem::path& dir);
 // Writes `dir`/pcsx.json and `dir`/capturedir.lua (creating `dir`) and clears
 // an earlier session's capture files. False with `error` set if it cannot.
 // With `sio1` false the pcsx.json is noLinkSettings() (`server` and `port`
-// unused); `dither` sets its emulator.Dither and `cards` its memory cards.
+// unused); `dither` sets its emulator.Dither, `cards` its memory cards and
+// `wireframe` its emulator.PolygonMode.
 bool prepareConsole(const std::filesystem::path& dir, bool server, uint16_t port, std::string* error, bool sio1 = true,
-                    bool dither = true, const std::filesystem::path& cards = {});
+                    bool dither = true, const std::filesystem::path& cards = {}, bool wireframe = false);
 
 // A TCP port nothing listens on now, picked by the system; 0 if none.
 uint16_t pickLinkPort();

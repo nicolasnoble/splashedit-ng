@@ -58,6 +58,10 @@ struct PlayTools {
     // Whether Play's consoles dither (pcsx-redux's emulator.Dither, which it
     // reads once, at startup; editor::prepareConsole writes it).
     bool dither = true;
+    // Whether Play's consoles draw polygons as wireframe (pcsx-redux's
+    // emulator.PolygonMode, 1 or 0; read at startup like Dither). Not the
+    // Scene view's own wireframe.
+    bool wireframe = false;
     int look = 0;
     // The Game view's tag, display bar and hints: over the picture (0), in
     // strips above and below it (1), or over it only while the pointer is
@@ -94,6 +98,7 @@ inline bool usesRelay(const PlayTools& t) { return t.players >= 3 || (t.players 
 // overlay_rooms=, boot_logo= (1 or 0), players= (1 to kMaxPlayers, clamped),
 // relay= (1 or 0), game_safe_area= (1 or 0), game_aspect= (4:3 or integer;
 // square, saved before integer scaling, reads as integer), game_dither= (1 or 0),
+// game_wireframe= (1 or 0),
 // game_look= (rgb, svideo or composite), game_overlay= (over, strip or hover),
 // game_crop= (none, action or title), game_fps= (1 or 0), ui_safe_area= (1 or 0),
 // scale_lock= (1 or 0), game_every_tab= (1 or 0), console_docked= (1 or 0),
