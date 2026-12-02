@@ -1772,8 +1772,8 @@ void testObjectRamBudget() {
 // at 1347438 bytes crashed; the meter read 86% and 93% when it
 // still had the heap of an older engine and no stack.
 void testEngineRamCapacity() {
-    CHECK(splash::kEngineHeapStart == 0x800c27f0u);
-    CHECK(splash::kEngineHeapBytes == size_t(0x801ffff8u - 0x800c27f0u));
+    CHECK(splash::kEngineHeapStart == 0x800c3020u);
+    CHECK(splash::kEngineHeapBytes == size_t(0x801ffff8u - 0x800c3020u));
     CHECK(splash::kEngineStackReserve >= 40 * 1024);
     splash::ExportStats s;
     const size_t capacity = splash::ramBudget(s).capacity;
@@ -2845,13 +2845,19 @@ void testLinkPlay() {
     const fs::path dir = g_outDir / "link-play";
     fs::remove_all(dir, ec);
     const std::string server = editor::linkSettings(true, 41234), client = editor::linkSettings(false, 41234);
-    CHECK(server == "{\"emulator\":{\"Dither\":1,\"Debug\":{\"SIO1Server\":true,\"SIO1ServerPort\":41234,\"SIO1Client\":false}}}\n");
-    CHECK(client == "{\"emulator\":{\"Dither\":1,\"Debug\":{\"SIO1Server\":false,\"SIO1Client\":true,\"SIO1Clienthost\":\"127.0.0.1\","
+    CHECK(server == "{\"emulator\":{\"Dither\":1,\"PolygonMode\":0,\"Debug\":{\"SIO1Server\":true,\"SIO1ServerPort\":41234,\"SIO1Client\":false}}}\n");
+    CHECK(client == "{\"emulator\":{\"Dither\":1,\"PolygonMode\":0,\"Debug\":{\"SIO1Server\":false,\"SIO1Client\":true,\"SIO1Clienthost\":\"127.0.0.1\","
                     "\"SIO1ClientPort\":41234}}}\n");
     CHECK(editor::linkSettings(true, 41234, false) ==
-          "{\"emulator\":{\"Dither\":0,\"Debug\":{\"SIO1Server\":true,\"SIO1ServerPort\":41234,\"SIO1Client\":false}}}\n");
-    CHECK(editor::noLinkSettings() == "{\"emulator\":{\"Dither\":1,\"Debug\":{\"SIO1Server\":false,\"SIO1Client\":false}}}\n");
-    CHECK(editor::noLinkSettings(false) == "{\"emulator\":{\"Dither\":0,\"Debug\":{\"SIO1Server\":false,\"SIO1Client\":false}}}\n");
+          "{\"emulator\":{\"Dither\":0,\"PolygonMode\":0,\"Debug\":{\"SIO1Server\":true,\"SIO1ServerPort\":41234,\"SIO1Client\":false}}}\n");
+    CHECK(editor::noLinkSettings() == "{\"emulator\":{\"Dither\":1,\"PolygonMode\":0,\"Debug\":{\"SIO1Server\":false,\"SIO1Client\":false}}}\n");
+    CHECK(editor::noLinkSettings(false) == "{\"emulator\":{\"Dither\":0,\"PolygonMode\":0,\"Debug\":{\"SIO1Server\":false,\"SIO1Client\":false}}}\n");
+    // Wireframe (the Game view's toggle): emulator.PolygonMode right after Dither, 0 unless asked.
+    CHECK(editor::noLinkSettings(true, {}, true) ==
+          "{\"emulator\":{\"Dither\":1,\"PolygonMode\":1,\"Debug\":{\"SIO1Server\":false,\"SIO1Client\":false}}}\n");
+    CHECK(editor::linkSettings(false, 41234, false, {}, true) ==
+          "{\"emulator\":{\"Dither\":0,\"PolygonMode\":1,\"Debug\":{\"SIO1Server\":false,\"SIO1Client\":true,"
+          "\"SIO1Clienthost\":\"127.0.0.1\",\"SIO1ClientPort\":41234}}}\n");
     CHECK(editor::consoleDir("/p", 0) == fs::path("/p") / "console1" && editor::consoleDir("/p", 1) == fs::path("/p") / "console2");
 
     // Each console's directory: its settings, the capture redirect, no stale capture.
@@ -2874,6 +2880,11 @@ void testLinkPlay() {
     CHECK(editor::prepareConsole(c1, false, 0, &err, false, false) && slurp(c1 / "pcsx.json") == editor::noLinkSettings(false));
     CHECK(slurp(c1 / "pcsx.json").find("\"Dither\":0") != std::string::npos);
     CHECK(editor::prepareConsole(c1, false, 0, &err, false, true) && slurp(c1 / "pcsx.json").find("\"Dither\":1") != std::string::npos);
+    CHECK(editor::prepareConsole(c1, false, 0, &err, false, true, {}, true) &&
+          slurp(c1 / "pcsx.json") == editor::noLinkSettings(true, {}, true));
+    CHECK(editor::prepareConsole(c1, true, 41234, &err, true, true, {}, true) &&
+          slurp(c1 / "pcsx.json").find("\"PolygonMode\":1") != std::string::npos);
+    CHECK(editor::prepareConsole(c1, false, 0, &err, false, true) && slurp(c1 / "pcsx.json").find("\"PolygonMode\":0") != std::string::npos);
     CHECK(fs::exists(c1 / "capturedir.lua") && err.empty());
 
     // Memory cards (#345): per project under the preferences directory,
@@ -2898,10 +2909,10 @@ void testLinkPlay() {
     const fs::path cc1 = editor::consoleDir(cards, 0);
     const std::string mcd = "\"Mcd1\":\"" + (cc1 / "memcard1.mcd").generic_string() + "\",\"Mcd2\":\"" +
                             (cc1 / "memcard2.mcd").generic_string() + "\",";
-    CHECK(editor::noLinkSettings(true, cc1) == "{\"emulator\":{\"Dither\":1," + mcd +
+    CHECK(editor::noLinkSettings(true, cc1) == "{\"emulator\":{\"Dither\":1,\"PolygonMode\":0," + mcd +
                                                    "\"Debug\":{\"SIO1Server\":false,\"SIO1Client\":false}}}\n");
     CHECK(editor::linkSettings(true, 41234, false, cc1) ==
-          "{\"emulator\":{\"Dither\":0," + mcd + "\"Debug\":{\"SIO1Server\":true,\"SIO1ServerPort\":41234,\"SIO1Client\":false}}}\n");
+          "{\"emulator\":{\"Dither\":0,\"PolygonMode\":0," + mcd + "\"Debug\":{\"SIO1Server\":true,\"SIO1ServerPort\":41234,\"SIO1Client\":false}}}\n");
     err.clear();
     CHECK(editor::prepareConsole(c1, false, 0, &err, false, true, cc1) && slurp(c1 / "pcsx.json") == editor::noLinkSettings(true, cc1));
     // A quote or backslash in the path stays valid JSON (on Windows a backslash separates, and goes generic).
@@ -24933,6 +24944,16 @@ static void testTvPreview() {
         editor::PlayTools off;
         off.dither = false;
         CHECK(editor::savePlayTools(cfg, off) && !editor::loadPlayTools(cfg).dither);
+        // Wireframe (emulator.PolygonMode): off by default and when the key is missing, saved on.
+        CHECK(!editor::PlayTools{}.wireframe && !none.wireframe && !back.wireframe &&
+              !editor::loadPlayTools(g_outDir / "tv" / "old.cfg").wireframe);
+        off.wireframe = true;
+        CHECK(editor::savePlayTools(cfg, off) && editor::loadPlayTools(cfg).wireframe);
+        {
+            std::ifstream in(cfg, std::ios::binary);
+            const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            CHECK(text.find("game_wireframe=1\n") != std::string::npos);
+        }
     }
 
     // Pure grey keeps its luma under every look; with scanlines a 240-line
