@@ -25920,6 +25920,82 @@ void testWebExport() {
     }
 }
 
+// splash::writeWebLink (splashedit-ng#406): the disc and a page sending the
+// browser to the hosted pcsx-redux with ?cue= the disc's absolute address.
+void testWebLinkExport() {
+    namespace fs = std::filesystem;
+    const fs::path dir = g_outDir / "weblink";
+    fs::remove_all(dir);
+    auto write = [](const fs::path& p, const std::string& text) {
+        fs::create_directories(p.parent_path());
+        std::ofstream(p, std::ios::binary) << text;
+    };
+    auto read = [](const fs::path& p) {
+        std::ifstream in(p, std::ios::binary);
+        return std::string((std::istreambuf_iterator<char>(in)), {});
+    };
+    auto has = [](const std::string& s, const std::string& what) { return s.find(what) != std::string::npos; };
+    const fs::path bin = dir / "disc" / "My Game.bin";
+    write(bin, "raw sectors");
+    write(dir / "disc" / "My Game.cue", "FILE \"My Game.bin\" BINARY\r\n  TRACK 01 MODE2/2352\r\n");
+
+    // The address of the cue: under game/, every byte but A-Z a-z 0-9 - . _ ~ percent-encoded.
+    CHECK(splash::webLinkPath("My Game.cue") == "game/My%20Game.cue");
+    CHECK(splash::webLinkPath("a#b&c?\xC3\xA9~_-.cue") == "game/a%23b%26c%3F%C3%A9~_-.cue");
+    CHECK(std::string(splash::kReduxLinkBase) == "https://tools.psx.dev/redux/");
+
+    // Happy path: the disc, the page and the marker, no emulator.
+    {
+        const fs::path out = dir / "out";
+        CHECK(splash::writeWebLink(bin, out, "Tom & <Game>").empty());
+        CHECK(read(out / "game" / "My Game.bin") == "raw sectors" &&
+              read(out / "game" / "My Game.cue") == read(dir / "disc" / "My Game.cue"));
+        bool none = true;
+        for (const char* f : splash::kReduxWebFiles) none = none && !fs::exists(out / f);
+        CHECK(none);
+        const std::string page = read(out / "index.html");
+        CHECK(has(page, "<title>Tom &amp; &lt;Game&gt;</title>"));
+        // The redirect: the base, ?cue= and the cue's address made absolute against the page's.
+        CHECK(has(page, "var redux = \"https://tools.psx.dev/redux/\";"));
+        CHECK(has(page, "var to = redux + '?cue=' + encodeURIComponent(new URL(\"game/My%20Game.cue\", location.href).href);"));
+        CHECK(has(page, "location.replace(to);") && has(page, "go.href = to;"));
+        CHECK(has(page, "<a id=\"go\" href=\"https://tools.psx.dev/redux/\">"));
+        CHECK(has(page, "Access-Control-Allow-Origin"));
+        CHECK(has(page, "location.protocol === 'file:'"));
+        CHECK(read(out / splash::kWebMarker) == "game\nindex.html\n");
+    }
+    // A # in the disc's name is dropped from the files and the cue's FILE line.
+    {
+        const fs::path hash = dir / "disc3" / "Level #2.bin";
+        write(hash, "level two");
+        write(dir / "disc3" / "Level #2.cue", "FILE \"Level #2.bin\" BINARY\r\n");
+        const fs::path out = dir / "out-hash";
+        CHECK(splash::writeWebLink(hash, out, "Level #2").empty());
+        CHECK(read(out / "game" / "Level 2.bin") == "level two" && read(out / "game" / "Level 2.cue") == "FILE \"Level 2.bin\" BINARY\r\n");
+        CHECK(has(read(out / "index.html"), "new URL(\"game/Level%202.cue\", location.href)"));
+    }
+    // The cue's name cannot end the script.
+    CHECK(!has(splash::webLinkPage("t", "</script>.cue"), "</script>.cue"));
+    // Errors: no disc, a folder of other things; nothing written.
+    {
+        CHECK(has(splash::writeWebLink(dir / "disc" / "gone.bin", dir / "out-nodisc", "x"), "disc image not found") &&
+              !fs::exists(dir / "out-nodisc"));
+        write(dir / "busy" / "notes.txt", "x");
+        CHECK(has(splash::writeWebLink(bin, dir / "busy", "x"), "holds no web export") && !fs::exists(dir / "busy" / "index.html"));
+        CHECK(!splash::writeWebLink(bin, dir / "disc", "x").empty() && !fs::exists(dir / "disc" / "index.html"));
+    }
+    // Over an Export for the Web: the emulator it copied goes, anything else stays.
+    {
+        const fs::path redux = dir / "redux-web", out = dir / "over";
+        for (const char* f : splash::kReduxWebFiles) write(redux / f, "x");
+        CHECK(splash::writeWeb(bin, redux, out, "Full").empty() && fs::exists(out / "pcsx-redux.wasm"));
+        write(out / "keep.txt", "mine");
+        CHECK(splash::writeWebLink(bin, out, "Link").empty());
+        CHECK(!fs::exists(out / "pcsx-redux.wasm") && !fs::exists(out / "enable-threads.js") && read(out / "keep.txt") == "mine");
+        CHECK(has(read(out / "index.html"), "<title>Link</title>") && fs::exists(out / "game" / "My Game.bin"));
+    }
+}
+
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -26363,6 +26439,7 @@ int main(int argc, char** argv) {
     testPlayerOptions();
     testPlayerWindow();
     testWebExport();
+    testWebLinkExport();
 #ifdef _WIN32
     testPlayerExeIcon();
 #endif

@@ -239,6 +239,8 @@ struct Args {
     std::string playerTo;
     // --export-web-to <dir>: the same for Export for the Web.
     std::string webTo;
+    // --export-web-link-to <dir>: the same for Export Web Link.
+    std::string webLinkTo;
     // --play-settings <file>: a screenshot run reads and saves Play's tools there.
     std::string playSettings;
     std::string recentProjects;  // --recent-projects: File > Recent projects' file in a screenshot run
@@ -534,6 +536,7 @@ Args parse(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--export-to")) a.exportTo = next();
         else if (!std::strcmp(argv[i], "--export-player-to")) a.playerTo = next();
         else if (!std::strcmp(argv[i], "--export-web-to")) a.webTo = next();
+        else if (!std::strcmp(argv[i], "--export-web-link-to")) a.webLinkTo = next();
         else if (!std::strcmp(argv[i], "--play-settings")) a.playSettings = next();
         else if (!std::strcmp(argv[i], "--recent-projects")) a.recentProjects = next();
         else if (!std::strcmp(argv[i], "--prefs-dir")) a.prefsDir = next();
@@ -972,6 +975,7 @@ int main(int argc, char** argv) {
     state.play.exportTo = std::filesystem::path(std::u8string(args.exportTo.begin(), args.exportTo.end()));
     state.play.playerTo = std::filesystem::path(std::u8string(args.playerTo.begin(), args.playerTo.end()));
     state.play.webTo = std::filesystem::path(std::u8string(args.webTo.begin(), args.webTo.end()));
+    state.play.webLinkTo = std::filesystem::path(std::u8string(args.webLinkTo.begin(), args.webLinkTo.end()));
     // Play's tool paths persist per user; screenshot runs read only the environment.
     if (!args.screenshot) {
         if (char* pref = SDL_GetPrefPath("psxsplash", "splashedit")) {

@@ -2554,7 +2554,7 @@ static float centerY(ImFont* font, float size, float y0, float y1) {
 }
 
 // File dialogs answer on their own thread; the result is picked up next frame.
-enum class FileAsk { None, Open, SaveAs, ExportDisc, ExportPlayer, ExportWeb, OpenProject };
+enum class FileAsk { None, Open, SaveAs, ExportDisc, ExportPlayer, ExportWeb, OpenProject, ExportWebLink };
 static std::mutex g_fileMutex;
 static FileAsk g_fileAsk = FileAsk::None;
 static std::string g_filePath;
@@ -2741,18 +2741,21 @@ static std::string webExportOff(const State& st) {
 
 // The disc as Export builds it, in a scratch folder, then the player folder
 // around it (splash::writePlayer), or with `web` the web export
-// (splash::writeWeb), in the background.
-static void buildPlayer(State& st, const editor::Document& doc, const std::filesystem::path& out, bool web = false) {
+// (splash::writeWeb; with `link` too splash::writeWebLink), in the background.
+static void buildPlayer(State& st, const editor::Document& doc, const std::filesystem::path& out, bool web = false,
+                        bool link = false) {
     State::Play& p = st.play;
+    web = web || link;
     p.playerOut = out;
     p.playerWeb = web;
+    p.playerLink = link;
     std::vector<std::filesystem::path> files = editor::buildScenes(doc.projectRoot(), openSceneFile(doc));
     p.built = {};
     p.playerLaunch = launchOf(files, openSceneFile(doc));
     const editor::PlayTools tools = editor::withDefaults(p.tools, p.bundleDir);
     p.player = std::async(std::launch::async, [files = std::move(files), open = openSceneFile(doc), scene = doc.scene(), root = doc.projectRoot(),
                                                engine = tools.disc, redux = web ? tools.reduxWeb : tools.redux, out,
-                                               title = playerTitle(doc), web,
+                                               title = playerTitle(doc), web, link,
                                                stub = p.bundleDir.empty() ? std::filesystem::path() : p.bundleDir / splash::kLauncherStub] {
         State::Play::PlayerExport x;
         if (const std::string e = web ? splash::webDirError(out) : splash::playerDirError(out); !e.empty()) {
@@ -2777,7 +2780,8 @@ static void buildPlayer(State& st, const editor::Document& doc, const std::files
         if (const std::string n = editor::engineLoaderNote(exe, true); x.disc.exported.ok() && !n.empty())
             x.disc.exported.warnings.push_back(n);
         if (x.disc.exported.ok() && web) {
-            if (std::string e = splash::writeWeb(bin, redux, out, title); !e.empty()) x.disc.exported.errors.push_back(std::move(e));
+            if (std::string e = link ? splash::writeWebLink(bin, out, title) : splash::writeWeb(bin, redux, out, title); !e.empty())
+                x.disc.exported.errors.push_back(std::move(e));
             x.launcher = out / "index.html";
         } else if (x.disc.exported.ok()) {
             // player.json: the name, the launcher's icon and details, pcsx-redux's settings.
@@ -2801,10 +2805,10 @@ static void buildPlayer(State& st, const editor::Document& doc, const std::files
     });
 }
 
-static void startPlayerExport(State& st, const editor::Document& doc, bool web = false) {
+static void startPlayerExport(State& st, const editor::Document& doc, bool web = false, bool link = false) {
     State::Play& p = st.play;
     if (p.player.valid() || doc.projectRoot().empty()) return;
-    if (const std::string off = web ? webExportOff(st) : playerExportOff(st); !off.empty()) {
+    if (const std::string off = link ? std::string() : web ? webExportOff(st) : playerExportOff(st); !off.empty()) {
         notify(st, off, true);
         return;
     }
@@ -2813,14 +2817,14 @@ static void startPlayerExport(State& st, const editor::Document& doc, bool web =
         p.setupFor = 1;
         return;
     }
-    if (const std::filesystem::path& to = web ? p.webTo : p.playerTo; !to.empty()) {
-        buildPlayer(st, doc, to, web);
+    if (const std::filesystem::path& to = link ? p.webLinkTo : web ? p.webTo : p.playerTo; !to.empty()) {
+        buildPlayer(st, doc, to, web, link);
         return;
     }
     const std::string loc = utf8(doc.projectRoot());
-    ui::showOpenFolderDialog(web ? "export-web" : "export-player", onFilePicked,
-                             reinterpret_cast<void*>(static_cast<intptr_t>(web ? FileAsk::ExportWeb : FileAsk::ExportPlayer)), loc.c_str(),
-                             false);
+    const FileAsk ask = link ? FileAsk::ExportWebLink : web ? FileAsk::ExportWeb : FileAsk::ExportPlayer;
+    ui::showOpenFolderDialog(link ? "export-web-link" : web ? "export-web" : "export-player", onFilePicked,
+                             reinterpret_cast<void*>(static_cast<intptr_t>(ask)), loc.c_str(), false);
 }
 
 // Reports a finished Export Standalone Player like Export, the link opening the player's folder.
@@ -2828,7 +2832,7 @@ static void updatePlayerExport(State& st) {
     State::Play& p = st.play;
     if (!p.player.valid() || p.player.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
     State::Play::PlayerExport x = p.player.get();
-    const std::string what = p.playerWeb ? "Export for the Web" : "Export Standalone Player";
+    const std::string what = p.playerLink ? "Export Web Link" : p.playerWeb ? "Export for the Web" : "Export Standalone Player";
     reportBuild(st, what.c_str(), p.playerLaunch, x.disc.exported);
     if (!x.disc.exported.ok()) {
         notify(st, editor::buildFailure(what + " failed", x.disc.exported), true);
@@ -2836,7 +2840,10 @@ static void updatePlayerExport(State& st) {
     }
     scriptLine(nullptr, (p.playerWeb ? "web: " : "player: ") + utf8(x.launcher));
     notify(st, (p.playerWeb ? "Web export written: " : "Standalone player written: ") + utf8(x.launcher.filename()) + " in " +
-                   utf8(p.playerOut.filename()) + (p.playerWeb ? " (put the folder on a web host)" : " (zip the folder to hand it out)"),
+                   utf8(p.playerOut.filename()) +
+                   (p.playerLink  ? " (put the folder on a web host that sends Access-Control-Allow-Origin)"
+                    : p.playerWeb ? " (put the folder on a web host)"
+                                  : " (zip the folder to hand it out)"),
            false);
     st.noticeReveal = x.launcher;
     st.noticeUntil = ImGui::GetTime() + 20;
@@ -2999,8 +3006,8 @@ static void filesPending(State& st, editor::Document& doc) {
         openProject(st, doc, path);
     } else if (ask == FileAsk::ExportDisc) {
         buildDisc(st, doc, path);
-    } else if (ask == FileAsk::ExportPlayer || ask == FileAsk::ExportWeb) {
-        buildPlayer(st, doc, path, ask == FileAsk::ExportWeb);
+    } else if (ask == FileAsk::ExportPlayer || ask == FileAsk::ExportWeb || ask == FileAsk::ExportWebLink) {
+        buildPlayer(st, doc, path, ask == FileAsk::ExportWeb, ask == FileAsk::ExportWebLink);
     } else if (ask == FileAsk::SaveAs) {
         std::optional<std::filesystem::path> rel = editor::sceneInProject(doc.projectRoot(), path);
         if (!rel) {
@@ -4016,6 +4023,9 @@ static std::vector<MenuEntry> menuEntries(int which, State& st, editor::Document
                 m.back().tip = webOff.empty() ? "A folder to put on a web host: the disc, the pcsx-redux web build and a page "
                                                 "that plays the game in the browser."
                                               : webOff;
+                m.push_back(item("Export Web Link...", "", !st.play.player.valid(), [&] { startPlayerExport(st, doc, true, true); }));
+                m.back().tip = "A folder to put on a web host: the disc and a page that opens it in the latest pcsx-redux "
+                               "at tools.psx.dev. The host has to send Access-Control-Allow-Origin (GitHub Pages does).";
             }
             {
                 std::error_code ec;
