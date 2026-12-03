@@ -137,6 +137,9 @@ static int usage() {
                  "  enable-threads.js) and an index.html that plays it in the browser; --title (default the\n"
                  "  first scene's file name) names the page and the disc; <dir> must be empty, missing or a\n"
                  "  web export\n"
+                 "  --link instead: no --redux-web, and index.html sends the browser to the pcsx-redux build\n"
+                 "  at https://tools.psx.dev/redux/ with the address of the disc in <dir>/game, so the host\n"
+                 "  has to send Access-Control-Allow-Origin (GitHub Pages does)\n"
                  "usage: splashpack-cli licence --out <file> [--tmd <file>] [--top <text>] [--bottom <text>]\n"
                  "    [--from <file|psxsplash>] [--region japan|america|europe]\n"
                  "  builds a 12-sector licence file (28032 bytes, for --licence) from a TMD logo (flat\n"
@@ -871,6 +874,7 @@ static fs::path selfDir(const char* argv0);
 static int playerCmd(int argc, char** argv, bool web) {
     std::vector<std::string> scenePaths;
     std::string outPath, project, engine, redux, title;
+    bool link = false;
     for (int i = 2; i < argc; i++) {
         std::string a = argv[i];
         if (a == "-o" && i + 1 < argc)
@@ -883,12 +887,14 @@ static int playerCmd(int argc, char** argv, bool web) {
             redux = argv[++i];
         else if (a == "--title" && i + 1 < argc)
             title = argv[++i];
+        else if (web && a == "--link")
+            link = true;
         else if (!a.empty() && a[0] != '-')
             scenePaths.push_back(a);
         else
             return usage();
     }
-    if (scenePaths.empty() || outPath.empty() || engine.empty() || redux.empty()) return usage();
+    if (scenePaths.empty() || outPath.empty() || engine.empty() || redux.empty() == !link) return usage();
     // Refused before anything is built.
     if (std::string e = web ? splash::webDirError(outPath) : splash::playerDirError(outPath); !e.empty()) {
         std::fprintf(stderr, "error: %s\n", e.c_str());
@@ -935,7 +941,7 @@ static int playerCmd(int argc, char** argv, bool web) {
             return 1;
         }
         if (web) {
-            const std::string e = splash::writeWeb(bin, redux, outPath, title);
+            const std::string e = link ? splash::writeWebLink(bin, outPath, title) : splash::writeWeb(bin, redux, outPath, title);
             fs::remove_all(scratch, ec);
             if (!e.empty()) {
                 std::fprintf(stderr, "error: %s\n", e.c_str());

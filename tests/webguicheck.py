@@ -2,7 +2,8 @@
 # build set (its row's click does nothing), and with a stand-in one it writes
 # the web export where --export-web-to says, the status-bar notice's Show in
 # folder link revealing its index.html. What the page holds is editor_tests'
-# business (testWebExport); here only that the editor writes one.
+# business (testWebExport); here only that the editor writes one. Then
+# Build > Export Web Link... with no web build set writes the link form there.
 # usage: python3 webguicheck.py <splashedit>   (needs a display: xvfb-run -a)
 import os, shutil, subprocess, sys, tempfile
 
@@ -29,13 +30,14 @@ for f in ('pcsx-redux.js', 'pcsx-redux.wasm', 'pcsx-redux.data', 'enable-threads
 project = os.path.join(tmp, 'courtyard')
 shutil.copytree(example, project)
 item = '@menu.build/Export for the Web...'
+link_item = '@menu.build/Export Web Link...'
 
 
-def run(redux_web, out):
+def run(redux_web, out, link=False):
     env = dict(os.environ, SPLASHEDIT_REDUX_WEB=redux_web, SPLASHEDIT_PSXSPLASH='/nonexistent/psxsplash.ps-exe',
                SPLASHEDIT_DISC_ENGINE=engine)
-    cmd = [editor, '--size', '1600x960', '--project', project, '--export-web-to', out, '--wait', '30',
-           '--click', '@menu.build', '--wait', '3', '--click', item, '--wait-play', '--wait', '5',
+    cmd = [editor, '--size', '1600x960', '--project', project, '--export-web-link-to' if link else '--export-web-to', out,
+           '--wait', '30', '--click', '@menu.build', '--wait', '3', '--click', link_item if link else item, '--wait-play', '--wait', '5',
            '--click', '@notice.reveal', '--wait', '3', '--screenshot', os.path.join(tmp, 'shot.png')]
     r = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=120)
     return r, (r.stdout + r.stderr).strip()
@@ -58,6 +60,21 @@ check('Show in folder reveals the page', 'reveal: ' + page in r.stdout.splitline
       [l for l in r.stdout.splitlines() if l.startswith('reveal')])
 lines = [l for l in r.stdout.splitlines() if l.startswith('build report: Export for the Web')]
 check('the build report has no errors', len(lines) == 1 and 'errors 0' in lines[0], lines)
+
+# Export Web Link: no web build needed; the disc and a page sending the browser
+# to the hosted pcsx-redux, over the full export (the emulator's files go).
+r, out = run('', dest, link=True)
+text = open(page).read() if os.path.isfile(page) else ''
+check('Export Web Link writes the disc and the page', r.returncode == 0 and
+      os.path.isfile(os.path.join(dest, 'game', 'courtyard.bin')) and
+      os.path.isfile(os.path.join(dest, 'game', 'courtyard.cue')) and
+      not os.path.exists(os.path.join(dest, 'pcsx-redux.wasm')), out[-300:])
+check('the link page redirects to the hosted pcsx-redux with the cue', '<title>courtyard</title>' in text and
+      'var redux = "https://tools.psx.dev/redux/";' in text and
+      'new URL("game/courtyard.cue", location.href)' in text, text[-400:])
+check('it says where', 'web: ' + page in r.stdout.splitlines(), out[-300:])
+lines = [l for l in r.stdout.splitlines() if l.startswith('build report: Export Web Link')]
+check('its build report has no errors', len(lines) == 1 and 'errors 0' in lines[0], lines)
 
 print(f'{fails} failures')
 shutil.rmtree(tmp, ignore_errors=True)
