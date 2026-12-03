@@ -166,6 +166,16 @@ jobs:
           "$py" tests/luadefscheck.py
       - name: Editor tests
         run: ctest --test-dir build -C Release --output-on-failure
+      # The Release build above never compiles a TU with MSVC's Debug
+      # settings (/RTC1, iterator debugging, the larger object files).
+      - name: Debug build (MSVC)
+        if: runner.os == 'Windows'
+        run: |
+          cmake -S . -B build-debug -DCMAKE_DISABLE_FIND_PACKAGE_SDL3=ON -DCMAKE_DISABLE_FIND_PACKAGE_Freetype=ON
+          cmake --build build-debug --config Debug --parallel --target splashedit editor_tests
+      - name: Editor tests (MSVC Debug)
+        if: runner.os == 'Windows'
+        run: ctest --test-dir build-debug -C Debug -R editor_tests --output-on-failure
       - name: Game view keys
         if: runner.os == 'Linux'
         run: LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1600x960x24" sh tests/gamekeys.sh build/splashedit build/emulator_tests
