@@ -17,6 +17,7 @@
 #include "editor/document.hh"
 #include "editor/gizmo.hh"
 #include "editor/lua_editor.hh"
+#include "editor/player_view.hh"
 #include "splashpack.hh"
 
 namespace editor {
@@ -133,6 +134,16 @@ std::string trackLabel(const CutsceneTrack& t) {
                                                                                      : "Camera";
     if (t.type == TrackType::FollowPath) return who + ": Follow " + (t.path.empty() ? std::string("(no path)") : t.path);
     return who + ": " + propertyName(t.type);
+}
+
+std::string cameraStartHint(const CutsceneTrack& t) {
+    if (t.keyframes.empty() ||
+        !(t.type == TrackType::CameraPosition || t.type == TrackType::CameraRotation || t.type == TrackType::CameraH))
+        return {};
+    int first = t.keyframes.front().frame & 0x1FFF;  // as the export packs it
+    for (const Keyframe& k : t.keyframes) first = std::min(first, k.frame & 0x1FFF);
+    if (first == 0) return "Cuts to the first key at frame 0. Key it later to blend in from where the camera is.";
+    return "Blends in from where the camera is when the cutscene starts to the first key at frame " + std::to_string(first) + ".";
 }
 
 // Reading.
@@ -1680,6 +1691,21 @@ KeyValue initialValue(const Document& doc, const CutsceneTrack& track) {
     }
     switch (track.type) {
         case TrackType::CameraH: return {120, 0, 0};  // psxsplash Camera's m_projH
+        // With a PSXPlayer the camera follows it until the cutscene starts:
+        // its eye, and its start rotation as the export writes it (Unity's
+        // 0..360 Euler, unflipped, where a camera key flips x and z).
+        case TrackType::CameraPosition:
+        case TrackType::CameraRotation: {
+            const std::vector<splash::FlatObject> flats = splash::flatten(doc.scene());
+            const splash::FlatObject* player = scenePlayer(flats);
+            if (!player) break;
+            if (track.type == TrackType::CameraPosition) {
+                const splash::Vec3 eye = playerEye(*player).eye;
+                return {eye.x, eye.y, eye.z};
+            }
+            const splash::Vec3 e = splash::eulerAngles(player->worldRotation);
+            return {-e.x, e.y, -e.z};
+        }
         case TrackType::LightEnabled:
             for (const splash::FlatObject& fo : splash::flatten(doc.scene()))
                 if (fo.object->name == track.target && fo.object->light) return {fo.object->light->enabled ? 1.0f : 0.0f, 0, 0};

@@ -11908,6 +11908,79 @@ void testTimelineUiStartValues() {
     CHECK(editor::initialValue(d, d.scene().cutscenes[0].tracks[0])[0] == 1.0f);
 }
 
+// psxsplash's CutscenePlayer::play captures the camera when a cutscene starts
+// and a camera track whose first key is after frame 0 blends from there into
+// it (lerpKeyframesSub, key 0's curve); a first key at frame 0 cuts. The
+// camera follows the player until then, so the preview starts at the player's
+// eye and its start rotation as the export writes it (#375).
+void testTimelineCameraStartValues() {
+    using splash::TrackType;
+    auto near = [](const editor::KeyValue& v, float x, float y, float z, float tol) {
+        return std::fabs(v[0] - x) < tol && std::fabs(v[1] - y) < tol && std::fabs(v[2] - z) < tol;
+    };
+    splash::Scene sc;
+    splash::Object player;
+    player.name = "Player";
+    player.player = splash::PlayerComponent{};
+    player.player->playerHeight = 1.8f;
+    player.transform.position = {1.6f, 0, -2.2f};
+    player.transform.rotation = editor::quatEuler({0, -35, 0});
+    sc.objects.push_back(player);
+    splash::Cutscene c;
+    c.name = "intro";
+    c.durationFrames = 60;
+    splash::CutsceneTrack pos;
+    pos.type = TrackType::CameraPosition;
+    splash::Keyframe k;
+    k.frame = 30;
+    k.value = {-4, 5, -6};
+    pos.keyframes.push_back(k);
+    splash::CutsceneTrack rot;
+    rot.type = TrackType::CameraRotation;
+    k.value = {30, 30, 0};
+    rot.keyframes.push_back(k);
+    c.tracks = {pos, rot};
+    sc.cutscenes.push_back(c);
+    editor::Document d;
+    d.reset(sc);
+    const editor::SeqRef ref{editor::SeqKind::Cutscene, 0};
+    const auto& tr = *editor::seqTracks(d, ref);
+    // The player's eye, and its yaw as Unity's 0..360 Euler (-35 is 325).
+    CHECK(near(editor::initialValue(d, tr[0]), 1.6f, 1.8f, -2.2f, 1e-4f));
+    CHECK(near(editor::initialValue(d, tr[1]), 0, 325, 0, 1e-2f));
+    // First key at 30: frame 0 is the player's view, 15 halfway, 30 the key.
+    CHECK(near(editor::sampleAt(d, ref, 0, 0), 1.6f, 1.8f, -2.2f, 0.02f));
+    CHECK(near(editor::sampleAt(d, ref, 0, 15), -1.2f, 3.4f, -4.1f, 0.03f));
+    CHECK(near(editor::sampleAt(d, ref, 0, 30), -4, 5, -6, 0.02f));
+    CHECK(near(editor::sampleAt(d, ref, 1, 0), 0, 325, 0, 0.2f));
+    // The runtime lerps the raw angles, so 325 to 30 turns the long way round.
+    CHECK(near(editor::sampleAt(d, ref, 1, 15), 15, 177.5f, 0, 0.3f));
+    CHECK(near(editor::sampleAt(d, ref, 1, 30), 30, 30, 0, 0.2f));
+    CHECK(editor::samplePreview(d, ref, 0).cameraPosition &&
+          near({editor::samplePreview(d, ref, 0).cameraPosition->x, editor::samplePreview(d, ref, 0).cameraPosition->y,
+                editor::samplePreview(d, ref, 0).cameraPosition->z},
+               1.6f, 1.8f, -2.2f, 0.02f));
+    CHECK(editor::cameraStartHint(tr[0]) ==
+          "Blends in from where the camera is when the cutscene starts to the first key at frame 30.");
+
+    // First key at 0: the cutscene cuts to it.
+    splash::Scene cut = d.scene();
+    cut.cutscenes[0].tracks[0].keyframes[0].frame = 0;
+    d.reset(cut);
+    CHECK(near(editor::sampleAt(d, ref, 0, 0), -4, 5, -6, 0.02f));
+    CHECK(near(editor::sampleAt(d, ref, 0, 15), -4, 5, -6, 0.02f));
+    CHECK(editor::cameraStartHint(d.scene().cutscenes[0].tracks[0]) ==
+          "Cuts to the first key at frame 0. Key it later to blend in from where the camera is.");
+    CHECK(editor::cameraStartHint(splash::CutsceneTrack{}).empty());  // object position: no hint
+
+    // Without a player the camera starts at the origin, unrotated.
+    splash::Scene none = d.scene();
+    none.objects.clear();
+    d.reset(none);
+    CHECK(near(editor::initialValue(d, d.scene().cutscenes[0].tracks[0]), 0, 0, 0, 1e-6f));
+    CHECK(near(editor::initialValue(d, d.scene().cutscenes[0].tracks[1]), 0, 0, 0, 1e-6f));
+}
+
 void testTimelineRetarget() {
     using splash::TrackType;
     splash::Scene sc;
@@ -26218,6 +26291,7 @@ int main(int argc, char** argv) {
     testSeqRenameScriptVars();
     testTimelineUiPositionStart();
     testTimelineUiStartValues();
+    testTimelineCameraStartValues();
     testTimelinePasteAddsTrack();
     testTimelineSkinEventProblem();
     testLuaTokenize();
