@@ -209,9 +209,24 @@ var redux = )html" + jsString(kReduxLinkBase) +
 var to = redux + '?cue=' + encodeURIComponent(new URL()html" +
            jsString(webLinkPath(cue)) + R"html(, location.href).href);
 var go = document.getElementById('go');
+var note = document.getElementById('note');
+function isLocalHost(h) {
+  h = h.toLowerCase().replace(/\.$/, '');
+  if (h === 'localhost' || /\.localhost$/.test(h) || /\.local$/.test(h) || h === '[::1]' || h === '::1') return true;
+  var m = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(h);
+  if (!m) return false;
+  var a = +m[1], b = +m[2];
+  return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254);
+}
 if (location.protocol === 'file:') {
-  document.getElementById('note').textContent = 'This game needs to be opened from a web server: put the folder on a web host.';
+  note.textContent = 'This game needs to be opened from a web server: put the folder on a web host.';
   go.hidden = true;
+} else if (isLocalHost(location.hostname)) {
+  note.textContent = 'This game has to be on a public web host: the browser blocks the public pcsx-redux site from reading a server on this computer or network.';
+  go.href = to;
+} else if (location.protocol === 'http:') {
+  note.textContent = 'This game has to be served over https: pcsx-redux is an https site and the browser blocks it from reading a disc over http.';
+  go.href = to;
 } else {
   go.href = to;
   location.replace(to);

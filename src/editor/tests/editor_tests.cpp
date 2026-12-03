@@ -26086,6 +26086,17 @@ void testWebLinkExport() {
         CHECK(has(page, "<a id=\"go\" href=\"https://tools.psx.dev/redux/\">"));
         CHECK(has(page, "Access-Control-Allow-Origin"));
         CHECK(has(page, "location.protocol === 'file:'"));
+        // Served from this computer or its network, or over http: a note, no redirect, the link kept.
+        CHECK(has(page, "function isLocalHost(h) {") && has(page, "} else if (isLocalHost(location.hostname)) {"));
+        CHECK(has(page, "h === 'localhost'") && has(page, "a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31)") &&
+              has(page, "(a === 192 && b === 168) || (a === 169 && b === 254)") && has(page, "/\\.local$/"));
+        CHECK(has(page, "This game has to be on a public web host: the browser blocks the public pcsx-redux site"));
+        CHECK(has(page, "} else if (location.protocol === 'http:') {") &&
+              has(page, "This game has to be served over https: pcsx-redux is an https site"));
+        // The checks run in that order, and only the last one redirects.
+        CHECK(page.find("'file:'") < page.find("isLocalHost(location.hostname)") &&
+              page.find("isLocalHost(location.hostname)") < page.find("=== 'http:'") &&
+              page.find("=== 'http:'") < page.find("location.replace(to);"));
         CHECK(read(out / splash::kWebMarker) == "game\nindex.html\n");
     }
     // A # in the disc's name is dropped from the files and the cue's FILE line.

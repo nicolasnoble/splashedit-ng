@@ -12,7 +12,7 @@ Build > Export Standalone Player... writes a folder to zip and hand out to peopl
 
 Build > Export for the Web... writes a folder to put on any static web host (GitHub Pages, your own server) that plays the game in the browser: the disc image in `game/`, the files of a pcsx-redux web (WebAssembly) build, and an `index.html` that starts the game full-window in kiosk mode with no clicks. Set the web build's folder (it holds `pcsx-redux.js`, `.wasm`, `.data` and `enable-threads.js`) in Build > Tools, or with `SPLASHEDIT_REDUX_WEB`. The page needs a web server, over https or from localhost; opened as a file it does not start. The command line does the same with `splashpack-cli web --redux-web <dir>`.
 
-Build > Export Web Link... writes a smaller folder with no emulator in it: the disc image in `game/` and an `index.html` that sends the browser to the latest pcsx-redux at https://tools.psx.dev/redux/, which loads the disc from where the page is. That is a request from another site, so the host has to send `Access-Control-Allow-Origin` (GitHub Pages does). The command line: `splashpack-cli web --link`.
+Build > Export Web Link... writes a smaller folder with no emulator in it: the disc image in `game/` and an `index.html` that sends the browser to the latest pcsx-redux at https://tools.psx.dev/redux/, which loads the disc from where the page is. That is a request from another site, so the host has to send `Access-Control-Allow-Origin` (GitHub Pages does). It has to be a public host serving over https: browsers block the https pcsx-redux site from reading a disc on your own computer or network, or over plain http, so the page says so instead of starting there. The command line: `splashpack-cli web --link`.
 
 ## Building
 
