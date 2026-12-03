@@ -4,6 +4,12 @@ project(splashedit-ng LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# MSVC's default COFF section limit is too small for src/mockup/main_screen.cpp
+# and editor_tests.cpp in a Debug build (error C1128).
+if(MSVC)
+    add_compile_options(/bigobj)
+endif()
+
 include(FetchContent)
 FetchContent_Declare(imgui
     GIT_REPOSITORY https://github.com/ocornut/imgui.git
@@ -185,7 +191,7 @@ add_executable(editor_tests src/editor/tests/editor_tests.cpp)
 target_link_libraries(editor_tests PRIVATE splasheditdoc)
 target_compile_definitions(editor_tests PRIVATE SPLASHEDIT_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 if(MSVC)
-    target_compile_options(editor_tests PRIVATE /W4 /utf-8 /bigobj)
+    target_compile_options(editor_tests PRIVATE /W4 /utf-8)
 else()
     target_compile_options(editor_tests PRIVATE -Wall -Wextra)
 endif()
