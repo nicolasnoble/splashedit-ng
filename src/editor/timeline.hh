@@ -103,6 +103,10 @@ bool needsTarget(splash::TrackType t);
 bool allowedIn(SeqKind kind, splash::TrackType t);
 // "Crate: Position", "Camera: Rotation", "hud/bar: Progress".
 std::string trackLabel(const splash::CutsceneTrack& t);
+// The camera track's tooltip: psxsplash starts a camera track from where the
+// camera is when the cutscene plays, so a first key after frame 0 blends in
+// from there and one at frame 0 cuts. Empty for other tracks and without keys.
+std::string cameraStartHint(const splash::CutsceneTrack& t);
 
 // Reading.
 bool valid(const Document& doc, SeqRef ref);
@@ -331,9 +335,12 @@ float applyCurve(float t, splash::Interp mode);
 // element's visible flag, a UI element's on-screen position
 // (splash::uiPositionTrackStart), its progress value (0..100) and its colour
 // (0..1, the fill of a progress bar), as psxsplash's CutscenePlayer reads them
-// from the UI system when the track starts; zero otherwise (object rotation
-// starts from 0,0,0 in the runtime too). So the first key added to an empty
-// track takes the target's current value.
+// from the UI system when the track starts; the camera's position and
+// rotation are the scene player's eye and start rotation (where the camera is
+// when the game starts, before the player moves; 0,0,0 without a player);
+// zero otherwise (object rotation starts from 0,0,0 in the runtime too). So
+// the first key added to an empty track takes the target's current value, and
+// a camera track whose first key is after frame 0 blends in from the player's view.
 KeyValue initialValue(const Document& doc, const splash::CutsceneTrack& track);
 // sampleFixed() with initialValue() and the scene's GTE scaling: what the
 // console shows at that frame.
