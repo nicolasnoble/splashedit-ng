@@ -17,6 +17,7 @@
 #include "editor/document.hh"
 #include "editor/gizmo.hh"
 #include "editor/lua_editor.hh"
+#include "editor/player_view.hh"
 #include "splashpack.hh"
 
 namespace editor {
@@ -133,6 +134,16 @@ std::string trackLabel(const CutsceneTrack& t) {
                                                                                      : "Camera";
     if (t.type == TrackType::FollowPath) return who + ": Follow " + (t.path.empty() ? std::string("(no path)") : t.path);
     return who + ": " + propertyName(t.type);
+}
+
+std::string cameraStartHint(const CutsceneTrack& t) {
+    if (t.keyframes.empty() ||
+        !(t.type == TrackType::CameraPosition || t.type == TrackType::CameraRotation || t.type == TrackType::CameraH))
+        return {};
+    int first = t.keyframes.front().frame & 0x1FFF;  // as the export packs it
+    for (const Keyframe& k : t.keyframes) first = std::min(first, k.frame & 0x1FFF);
+    if (first == 0) return "Cuts to the first key at frame 0. Key it later to blend in from where the camera is.";
+    return "Blends in from where the camera is when the cutscene starts to the first key at frame " + std::to_string(first) + ".";
 }
 
 // Reading.
@@ -1467,6 +1478,16 @@ static KeyValue mix(const KeyValue& a, const KeyValue& b, float t) {
     return {a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t};
 }
 
+// A camera rotation in degrees the short way round, as sampleFixedRaw wraps it.
+static KeyValue mixAngles(const KeyValue& a, const KeyValue& b, float t) {
+    KeyValue o;
+    for (size_t i = 0; i < 3; ++i) {
+        const float d = std::fmod(std::fmod(b[i] - a[i] + 180.0f, 360.0f) + 360.0f, 360.0f) - 180.0f;
+        o[i] = a[i] + d * t;
+    }
+    return o;
+}
+
 KeyValue sample(const CutsceneTrack& track, float frame, const KeyValue& initial) {
     // The pack sorts keys by frame (stably); so does this.
     std::vector<const Keyframe*> ks;
@@ -1485,12 +1506,13 @@ KeyValue sample(const CutsceneTrack& track, float frame, const KeyValue& initial
         return v;
     }
 
+    const auto blend = track.type == TrackType::CameraRotation ? mixAngles : mix;
     const Keyframe& first = *ks.front();
     if (frame < float(first.frame)) {
         // Before the first key: from where the target was into it.
         if (first.frame <= 0) return first.value;
         float t = std::clamp(frame / float(first.frame), 0.0f, 1.0f);
-        return mix(initial, first.value, applyCurve(t, first.interp));
+        return blend(initial, first.value, applyCurve(t, first.interp));
     }
     if (ks.size() == 1 || frame >= float(ks.back()->frame)) return ks.size() == 1 ? first.value : ks.back()->value;
     size_t b = 1;
@@ -1501,7 +1523,7 @@ KeyValue sample(const CutsceneTrack& track, float frame, const KeyValue& initial
     if (span <= 0) return ka.value;
     const float t = std::clamp((frame - float(ka.frame)) / float(span), 0.0f, 1.0f);
     // The curve of a segment is the later key's.
-    return mix(ka.value, kb.value, applyCurve(t, kb.interp));
+    return blend(ka.value, kb.value, applyCurve(t, kb.interp));
 }
 
 // The runtime's numbers: keys packed as the exporter packs them, then
@@ -1608,6 +1630,11 @@ FixedValue sampleFixedRaw(const CutsceneTrack& track, float frame, const KeyValu
     const uint32_t sub = std::min(uint32_t((frame - float(fr)) * 4096.f), 4095u);
     const size_t count = kf.size();
     FixedValue out{0, 0, 0};
+    // lerpCameraRotationSub (lerpAnglesSub) takes a camera rotation the short
+    // way round: the step folded into -1024..1023 of a 2048 circle, so yaw
+    // 325 -> 30 turns through 0. Every other track is the plain lerp.
+    const bool wrap = ty == TrackType::CameraRotation;
+    auto step = [wrap](int32_t delta) { return wrap ? ((delta + 1024) % 2048 + 2048) % 2048 - 1024 : delta; };
     // lerpKeyframesSub: findKfPairSub, then the blend from the initial value
     // before the first key.
     if (fr < uint32_t(kf[0].frame) || (fr == uint32_t(kf[0].frame) && sub == 0)) {
@@ -1617,7 +1644,7 @@ FixedValue sampleFixedRaw(const CutsceneTrack& track, float frame, const KeyValu
             const int32_t rawT = std::min<int32_t>(int32_t(num / uint32_t(kf[0].frame)), 4096);
             const int32_t ct = applyCurveFixed(rawT, kf[0].interp);
             for (size_t i = 0; i < 3; ++i) {
-                const int32_t delta = int32_t(kf[0].v[i]) - int32_t(init[i]);
+                const int32_t delta = step(int32_t(kf[0].v[i]) - int32_t(init[i]));
                 out[i] = int16_t(int32_t(init[i]) + ((delta * ct) >> 12));
             }
         }
@@ -1638,7 +1665,7 @@ FixedValue sampleFixedRaw(const CutsceneTrack& track, float frame, const KeyValu
             const uint32_t num = (fr - uint32_t(kf[a].frame)) * 4096u + sub;
             const int32_t t = applyCurveFixed(std::min<int32_t>(int32_t(num / span), 4096), kf[b].interp);
             for (size_t i = 0; i < 3; ++i) {
-                const int32_t delta = int32_t(kf[b].v[i]) - int32_t(kf[a].v[i]);
+                const int32_t delta = step(int32_t(kf[b].v[i]) - int32_t(kf[a].v[i]));
                 out[i] = int16_t(int32_t(kf[a].v[i]) + ((delta * t) >> 12));
             }
         }
@@ -1680,6 +1707,21 @@ KeyValue initialValue(const Document& doc, const CutsceneTrack& track) {
     }
     switch (track.type) {
         case TrackType::CameraH: return {120, 0, 0};  // psxsplash Camera's m_projH
+        // With a PSXPlayer the camera follows it until the cutscene starts:
+        // its eye, and its start rotation as the export writes it (Unity's
+        // 0..360 Euler, unflipped, where a camera key flips x and z).
+        case TrackType::CameraPosition:
+        case TrackType::CameraRotation: {
+            const std::vector<splash::FlatObject> flats = splash::flatten(doc.scene());
+            const splash::FlatObject* player = scenePlayer(flats);
+            if (!player) break;
+            if (track.type == TrackType::CameraPosition) {
+                const splash::Vec3 eye = playerEye(*player).eye;
+                return {eye.x, eye.y, eye.z};
+            }
+            const splash::Vec3 e = splash::eulerAngles(player->worldRotation);
+            return {-e.x, e.y, -e.z};
+        }
         case TrackType::LightEnabled:
             for (const splash::FlatObject& fo : splash::flatten(doc.scene()))
                 if (fo.object->name == track.target && fo.object->light) return {fo.object->light->enabled ? 1.0f : 0.0f, 0, 0};

@@ -1772,8 +1772,8 @@ void testObjectRamBudget() {
 // at 1347438 bytes crashed; the meter read 86% and 93% when it
 // still had the heap of an older engine and no stack.
 void testEngineRamCapacity() {
-    CHECK(splash::kEngineHeapStart == 0x800c3020u);
-    CHECK(splash::kEngineHeapBytes == size_t(0x801ffff8u - 0x800c3020u));
+    CHECK(splash::kEngineHeapStart == 0x800c3838u);
+    CHECK(splash::kEngineHeapBytes == size_t(0x801ffff8u - 0x800c3838u));
     CHECK(splash::kEngineStackReserve >= 40 * 1024);
     splash::ExportStats s;
     const size_t capacity = splash::ramBudget(s).capacity;
@@ -11908,6 +11908,80 @@ void testTimelineUiStartValues() {
     CHECK(editor::initialValue(d, d.scene().cutscenes[0].tracks[0])[0] == 1.0f);
 }
 
+// psxsplash's CutscenePlayer::play captures the camera when a cutscene starts
+// and a camera track whose first key is after frame 0 blends from there into
+// it (lerpKeyframesSub, key 0's curve); a first key at frame 0 cuts. The
+// camera follows the player until then, so the preview starts at the player's
+// eye and its start rotation as the export writes it (#375).
+void testTimelineCameraStartValues() {
+    using splash::TrackType;
+    auto near = [](const editor::KeyValue& v, float x, float y, float z, float tol) {
+        return std::fabs(v[0] - x) < tol && std::fabs(v[1] - y) < tol && std::fabs(v[2] - z) < tol;
+    };
+    splash::Scene sc;
+    splash::Object player;
+    player.name = "Player";
+    player.player = splash::PlayerComponent{};
+    player.player->playerHeight = 1.8f;
+    player.transform.position = {1.6f, 0, -2.2f};
+    player.transform.rotation = editor::quatEuler({0, -35, 0});
+    sc.objects.push_back(player);
+    splash::Cutscene c;
+    c.name = "intro";
+    c.durationFrames = 60;
+    splash::CutsceneTrack pos;
+    pos.type = TrackType::CameraPosition;
+    splash::Keyframe k;
+    k.frame = 30;
+    k.value = {-4, 5, -6};
+    pos.keyframes.push_back(k);
+    splash::CutsceneTrack rot;
+    rot.type = TrackType::CameraRotation;
+    k.value = {30, 30, 0};
+    rot.keyframes.push_back(k);
+    c.tracks = {pos, rot};
+    sc.cutscenes.push_back(c);
+    editor::Document d;
+    d.reset(sc);
+    const editor::SeqRef ref{editor::SeqKind::Cutscene, 0};
+    const auto& tr = *editor::seqTracks(d, ref);
+    // The player's eye, and its yaw as Unity's 0..360 Euler (-35 is 325).
+    CHECK(near(editor::initialValue(d, tr[0]), 1.6f, 1.8f, -2.2f, 1e-4f));
+    CHECK(near(editor::initialValue(d, tr[1]), 0, 325, 0, 1e-2f));
+    // First key at 30: frame 0 is the player's view, 15 halfway, 30 the key.
+    CHECK(near(editor::sampleAt(d, ref, 0, 0), 1.6f, 1.8f, -2.2f, 0.02f));
+    CHECK(near(editor::sampleAt(d, ref, 0, 15), -1.2f, 3.4f, -4.1f, 0.03f));
+    CHECK(near(editor::sampleAt(d, ref, 0, 30), -4, 5, -6, 0.02f));
+    CHECK(near(editor::sampleAt(d, ref, 1, 0), 0, 325, 0, 0.2f));
+    // The runtime wraps camera angles (lerpCameraRotationSub), so 325 to 30
+    // turns the short way round, through 0: halfway is 357.5, not 177.5.
+    CHECK(near(editor::sampleAt(d, ref, 1, 15), 15, 357.5f, 0, 0.3f));
+    CHECK(near(editor::sampleAt(d, ref, 1, 30), 30, 30, 0, 0.2f));
+    CHECK(editor::samplePreview(d, ref, 0).cameraPosition &&
+          near({editor::samplePreview(d, ref, 0).cameraPosition->x, editor::samplePreview(d, ref, 0).cameraPosition->y,
+                editor::samplePreview(d, ref, 0).cameraPosition->z},
+               1.6f, 1.8f, -2.2f, 0.02f));
+    CHECK(editor::cameraStartHint(tr[0]) ==
+          "Blends in from where the camera is when the cutscene starts to the first key at frame 30.");
+
+    // First key at 0: the cutscene cuts to it.
+    splash::Scene cut = d.scene();
+    cut.cutscenes[0].tracks[0].keyframes[0].frame = 0;
+    d.reset(cut);
+    CHECK(near(editor::sampleAt(d, ref, 0, 0), -4, 5, -6, 0.02f));
+    CHECK(near(editor::sampleAt(d, ref, 0, 15), -4, 5, -6, 0.02f));
+    CHECK(editor::cameraStartHint(d.scene().cutscenes[0].tracks[0]) ==
+          "Cuts to the first key at frame 0. Key it later to blend in from where the camera is.");
+    CHECK(editor::cameraStartHint(splash::CutsceneTrack{}).empty());  // object position: no hint
+
+    // Without a player the camera starts at the origin, unrotated.
+    splash::Scene none = d.scene();
+    none.objects.clear();
+    d.reset(none);
+    CHECK(near(editor::initialValue(d, d.scene().cutscenes[0].tracks[0]), 0, 0, 0, 1e-6f));
+    CHECK(near(editor::initialValue(d, d.scene().cutscenes[0].tracks[1]), 0, 0, 0, 1e-6f));
+}
+
 void testTimelineRetarget() {
     using splash::TrackType;
     splash::Scene sc;
@@ -12039,6 +12113,56 @@ void testTimelineFixedSample() {
     CHECK((editor::encodeValue(TrackType::ObjectRotation, {90, 45, 0}, 100) == editor::FixedValue{-512, 256, 0}));
     CHECK((editor::encodeValue(TrackType::LightColor, {1, 0.5f, 0}, 100) == editor::FixedValue{255, 128, 0}));
     CHECK(near3(editor::decodeValue(TrackType::ObjectRotation, {-512, 256, 0}, 100), 90, 45, 0));
+}
+
+// A camera rotation blends the short way round, as psxsplash's
+// lerpCameraRotationSub (lerpAnglesSub) does: yaw 325 -> 30 turns 65 degrees
+// through 0, not 295 through 180. Raw units: 2048 = 360 degrees.
+void testTimelineCameraRotationWrap() {
+    using splash::TrackType;
+    auto fold = [](int32_t a) {
+        a = ((a % 2048) + 2048) % 2048;
+        return a > 1024 ? a - 2048 : a;
+    };
+    auto camTrack = [](std::initializer_list<std::pair<int, float>> yaws) {
+        splash::CutsceneTrack t;
+        t.type = TrackType::CameraRotation;
+        for (auto [f, y] : yaws) {
+            splash::Keyframe k;
+            k.frame = f;
+            k.value = {20, y, 0};
+            t.keyframes.push_back(k);
+        }
+        return t;
+    };
+    // 325 packs to 1849, 30 to 171; pitch 20 packs negated to -114 on both keys.
+    const splash::CutsceneTrack fwd = camTrack({{0, 325.0f}, {30, 30.0f}});
+    CHECK((editor::encodeValue(TrackType::CameraRotation, {20, 325, 0}, 100) == editor::FixedValue{-114, 1849, 0}));
+    // Mid-blend: 1849 + ((370 * 2048) >> 12) = 2034 (357.5 degrees), the engine's value bit for bit.
+    CHECK((editor::sampleFixedRaw(fwd, 15, {0, 0, 0}, 100) == editor::FixedValue{-114, 2034, 0}));
+    for (int f = 0; f <= 30; ++f) {
+        const int32_t y = fold(editor::sampleFixedRaw(fwd, float(f), {0, 0, 0}, 100)[1]);
+        CHECK(y >= -199 && y <= 171);
+    }
+    // The other way: 171 + ((-370 * 2048) >> 12) = -14.
+    const splash::CutsceneTrack back = camTrack({{0, 30.0f}, {30, 325.0f}});
+    CHECK(editor::sampleFixedRaw(back, 15, {0, 0, 0}, 100)[1] == -14);
+    // Blending in from the player's start yaw (325) to a first key at frame 30.
+    const splash::CutsceneTrack late = camTrack({{30, 30.0f}});
+    CHECK(editor::sampleFixedRaw(late, 15, {20, 325, 0}, 100)[1] == 2034);
+    // Decoded for the preview: 357.5 degrees, not 177.5.
+    const float yaw = editor::sampleFixed(fwd, 15, {0, 0, 0}, 100)[1];
+    CHECK(std::fabs(std::fmod(yaw + 360.0f, 360.0f) - 357.5f) < 0.2f);
+    // The float curve (what addKey stores mid-blend) agrees: 325 + 65 / 2.
+    CHECK(std::fabs(std::fmod(editor::sample(fwd, 15)[1] + 360.0f, 360.0f) - 357.5f) < 0.01f);
+    CHECK(std::fabs(std::fmod(editor::sample(late, 15, {20, 325, 0})[1] + 360.0f, 360.0f) - 357.5f) < 0.01f);
+    // No wrap: 10 -> 80 (57 -> 455) is the plain lerp, 57 + ((398 * 2048) >> 12) = 256.
+    const splash::CutsceneTrack plain = camTrack({{0, 10.0f}, {30, 80.0f}});
+    CHECK(editor::sampleFixedRaw(plain, 15, {0, 0, 0}, 100)[1] == 256);
+    // Object rotation is not wrapped (the engine's ObjectRotation uses the plain lerp).
+    splash::CutsceneTrack obj = fwd;
+    obj.type = TrackType::ObjectRotation;
+    CHECK(editor::sampleFixedRaw(obj, 15, {0, 0, 0}, 100)[1] == int16_t(1849 + ((-1678 * 2048) >> 12)));
 }
 
 // Light, UV offset and camera H tracks in the Scene view's preview.
@@ -26281,6 +26405,7 @@ int main(int argc, char** argv) {
     testTimelineRetarget();
     testTimelineDuplicateTrack();
     testTimelineFixedSample();
+    testTimelineCameraRotationWrap();
     testTimelinePreviewMore();
     testTimelineSelection();
     testTimelineKeyAtClick();
@@ -26294,6 +26419,7 @@ int main(int argc, char** argv) {
     testSeqRenameScriptVars();
     testTimelineUiPositionStart();
     testTimelineUiStartValues();
+    testTimelineCameraStartValues();
     testTimelinePasteAddsTrack();
     testTimelineSkinEventProblem();
     testLuaTokenize();

@@ -843,6 +843,17 @@ void TimelinePanel::lanes(ImDrawList* dl, ImRect labels, ImRect body, editor::Do
         ImGui::PopClipRect();
         ImGui::PushID(i);
         const bool hovered = row.Contains(io.MousePos);
+        // A camera track says whether it cuts or blends in (#375): hovered on
+        // the label, clear of the remove and menu buttons and their own tips.
+        if (const std::string hint = editor::cameraStartHint(t); !hint.empty()) {
+            const ImRect tip(ImVec2(row.Min.x, std::max(row.Min.y, labels.Min.y)),
+                             ImVec2(row.Max.x - 54, std::min(row.Max.y, labels.Max.y)));
+            if (tip.GetHeight() > 0) {
+                ImGui::SetCursorScreenPos(tip.Min);
+                ImGui::InvisibleButton("##camhint", tip.GetSize());
+                tooltip(hint.c_str());
+            }
+        }
         const ImU32 btn = hovered || m_menuTrack == i ? color::textDim : withAlpha(color::textFaint, 110);
         if (iconButton("rm", ImRect(ImVec2(row.Max.x - 28, y + 4), ImVec2(row.Max.x - 6, y + 20)), icon::x, false, "Remove this track", btn))
             removeTrack = i;
