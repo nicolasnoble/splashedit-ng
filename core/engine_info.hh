@@ -39,11 +39,6 @@ enum class EngineKind { NotExe, Cdrom, Pcdrv, Archive };
 
 struct EngineInfo {
     EngineKind kind = EngineKind::NotExe;
-    // The strings the kind and the notes are told by, found anywhere in the
-    // file (psxsplash src/fileloader*.cpp, psyqo's CDRomDevice, src/net.cpp).
-    bool pcdrvNames = false;     // "scene_%d.splashpack"
-    bool cdromDevice = false;    // "CDRomDevice"
-    bool archiveLoader = false;  // "FileLoader: archive of"
     // "probe:net": the build can reach a server over PCDRV tcp:// (psxsplash#121).
     bool pcdrvNet = false;
     // The newest splashpack version it reads, from its "Scene is newer than
@@ -64,7 +59,8 @@ struct EngineInfo {
 // From the engine's bytes. A file under 2048 bytes or without the "PS-X EXE"
 // magic is NotExe; its strings are still looked for. Of an exe: archive when
 // it has the archive loader's string (it also has the PCdrv names, which it
-// keys its files by), else PCdrv when it has the PCdrv names, else CD-ROM.
+// keys its files by), else PCdrv when it has the PCdrv names, else CD-ROM:
+// that build's own strings are not asked for, so an exe with none is one too.
 EngineInfo engineInfo(const std::vector<uint8_t>& exe);
 // From a file; one that cannot be read gives the defaults (NotExe, nothing found).
 EngineInfo engineInfo(const std::filesystem::path& exe);

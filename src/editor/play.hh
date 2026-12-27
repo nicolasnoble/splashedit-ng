@@ -174,8 +174,7 @@ std::filesystem::path discEngineFor(const std::filesystem::path& disc, bool boot
 // Play and Run on hardware load scenes over PCdrv (`disc` false), a disc
 // image reads them from the CD (`disc` true). The two builds differ only in
 // LOADER=cdrom and both boot to the logo, so a swapped file stops there with
-// no other sign. Told apart by the PCdrv scene name ("scene_%d.splashpack")
-// and psyqo's CDRomDevice strings in the exe; a file with neither or both
+// no other sign. An archive build does both, and a file that is not an exe
 // says nothing.
 std::string engineLoaderNote(const std::filesystem::path& exe, bool disc);
 // The same from the engine's EngineInfo, `exe` naming it in the note.
