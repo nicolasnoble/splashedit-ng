@@ -57,12 +57,12 @@ bool hasBundledHeap(const EngineInfo& info) {
 }  // namespace
 
 TEST(EngineInfo, stampedLoaderKind) {
-    CHECK(splash::engineInfo(stamped(0)).kind == EngineKind::Cdrom);
-    CHECK(splash::engineInfo(stamped(1)).kind == EngineKind::Pcdrv);
+    CHECK(splash::engineInfo(stamped(0)).kind == EngineKind::Pcdrv);
+    CHECK(splash::engineInfo(stamped(1)).kind == EngineKind::Cdrom);
     CHECK(splash::engineInfo(stamped(2)).kind == EngineKind::Archive);
     // The block wins over what the strings would say.
-    CHECK(splash::engineInfo(stamped(0, 0, "FileLoader: archive of")).kind == EngineKind::Cdrom);
-    CHECK(splash::engineInfo(stamped(1, 0, "FileLoader: archive of")).kind == EngineKind::Pcdrv);
+    CHECK(splash::engineInfo(stamped(0, 0, "FileLoader: archive of")).kind == EngineKind::Pcdrv);
+    CHECK(splash::engineInfo(stamped(1, 0, "FileLoader: archive of")).kind == EngineKind::Cdrom);
     CHECK(splash::engineInfo(stamped(2, 0, "scene_%d.splashpack")).kind == EngineKind::Archive);
 }
 
@@ -70,13 +70,13 @@ TEST(EngineInfo, stampedFeaturesAndHeap) {
     CHECK(splash::engineInfo(stamped(1, kPcdrvNetBit)).pcdrvNet);
     CHECK(!splash::engineInfo(stamped(1, ~kPcdrvNetBit, "probe:net")).pcdrvNet);
     const EngineInfo info = splash::engineInfo(stamped(0));
-    CHECK(info.heapStart == kHeapStart && info.heapTop == kHeapEnd);
+    CHECK(info.heapStart == kHeapStart && info.heapTop == kHeapEnd + kStackReserve);
 }
 
 TEST(EngineInfo, stampedStackReserve) {
     const EngineInfo info = splash::engineInfo(stamped(0));
     CHECK(info.stackReserve == kStackReserve);
-    CHECK(info.ramCapacity() == kHeapEnd - kHeapStart - kStackReserve);
+    CHECK(info.ramCapacity() == kHeapEnd - kHeapStart);
 }
 
 TEST(EngineInfo, stampedNewestSplashpack) {
@@ -139,5 +139,6 @@ TEST(EngineInfo, truncated) {
     }
     const std::vector<uint8_t> least(whole.begin(), whole.begin() + 2048);
     const EngineInfo info = splash::engineInfo(least);
-    CHECK(info.kind == EngineKind::Archive && info.pcdrvNet && info.heapStart == kHeapStart && info.heapTop == kHeapEnd);
+    CHECK(info.kind == EngineKind::Archive && info.pcdrvNet && info.heapStart == kHeapStart &&
+          info.heapTop == kHeapEnd + kStackReserve);
 }

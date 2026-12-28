@@ -80,19 +80,19 @@ EngineInfo engineInfo(const std::vector<uint8_t>& exe) {
     info.pcdrvNet = (infoBlock.get<FeatureBits>().value & 0x00000002) != 0;
     switch (infoBlock.get<LoaderKind>().value) {
         case 0:
-            info.kind = EngineKind::Cdrom;
+            info.kind = EngineKind::Pcdrv;
             break;
         case 1:
-            info.kind = EngineKind::Pcdrv;
+            info.kind = EngineKind::Cdrom;
             break;
         case 2:
             info.kind = EngineKind::Archive;
             break;
     }
 
-    info.heapStart = infoBlock.get<HeapStart>().value;
-    info.heapTop = infoBlock.get<HeapEnd>().value;
     info.stackReserve = infoBlock.get<StackReserve>().value;
+    info.heapStart = infoBlock.get<HeapStart>().value;
+    info.heapTop = infoBlock.get<HeapEnd>().value + info.stackReserve;
     info.newestSplashpack = infoBlock.get<NewestSplashpackVersion>().value;
 
     return info;
