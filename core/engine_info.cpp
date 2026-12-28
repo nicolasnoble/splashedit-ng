@@ -49,7 +49,8 @@ EngineInfo engineInfoLegacy(const std::vector<uint8_t>& exe) {
     }
     if (auto at = find("psxsplash disc read speed 2"); at != exe.end()) info.readSpeedTag = size_t(at - exe.begin());
 
-    if (exe.size() < 2048 || std::memcmp(exe.data(), "PS-X EXE", 8) != 0) return {};
+    if (exe.size() < 2048 || std::memcmp(exe.data(), "PS-X EXE", 8) != 0)
+        info.kind = EngineKind::NotExe;
     // The archive loader keys its files by the PCdrv names, so it goes first.
     else if (has("FileLoader: archive of"))
         info.kind = EngineKind::Archive;
@@ -62,7 +63,8 @@ EngineInfo engineInfoLegacy(const std::vector<uint8_t>& exe) {
 }
 
 EngineInfo engineInfo(const std::vector<uint8_t>& exe) {
-    if (exe.size() < 2048 || std::string_view{reinterpret_cast<const char*>(exe.data()), 8} != "PS-X EXE") return {};
+    if (exe.size() < 2048 || std::string_view{reinterpret_cast<const char*>(exe.data()), 8} != "PS-X EXE")
+        return engineInfoLegacy(exe);
     PCSX::IO<PCSX::File> infoBlockBuffer =
         new PCSX::BufferFile(const_cast<uint8_t*>(exe.data()) + 0x780, 0x80, PCSX::BufferFile::BORROW);
     InfoBlock infoBlock;
@@ -73,7 +75,8 @@ EngineInfo engineInfo(const std::vector<uint8_t>& exe) {
     if (std::string_view{infoBlock.get<Id>().value} != "PSXSPLSH") return engineInfoLegacy(exe);
     if (infoBlock.get<TagVersion>().value != 1) return engineInfoLegacy(exe);
 
-    EngineInfo info;
+    // The block has no field for the read speed tag, so that still comes from the strings.
+    EngineInfo info = engineInfoLegacy(exe);
     info.pcdrvNet = (infoBlock.get<FeatureBits>().value & 0x00000002) != 0;
     switch (infoBlock.get<LoaderKind>().value) {
         case 0:
@@ -89,6 +92,8 @@ EngineInfo engineInfo(const std::vector<uint8_t>& exe) {
 
     info.heapStart = infoBlock.get<HeapStart>().value;
     info.heapTop = infoBlock.get<HeapEnd>().value;
+    info.stackReserve = infoBlock.get<StackReserve>().value;
+    info.newestSplashpack = infoBlock.get<NewestSplashpackVersion>().value;
 
     return info;
 }
